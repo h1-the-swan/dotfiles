@@ -4,12 +4,12 @@ The router lets one user run Claude Code with two accounts, such as a personal
 one and one for work, and picks the account from the folder Claude starts in.
 Both accounts can run at the same time, in different terminals or VS Code chats.
 
-- `~/.claude` stays the config folder of the **default account**.
-- `~/.claude-work` is the config folder of the **work account**. It shares
+- `~/.claude` stays the config folder of the **default Claude account**.
+- `~/.claude-work` is the config folder of the **work Claude account**. It shares
   settings, skills, plugins and similar with `~/.claude` through links. Sign-ins,
   conversations and MCP servers stay separate.
-- The **account map**, `~/.config/claude-accounts.map`, is a private file that
-  says which folders use the work account.
+- The **Claude account map**, `~/.config/claude-accounts.map`, is a private file
+  that says which folders use the work account.
 
 Before a session starts, the router asks Claude who is signed in. If that isn't
 who the map expects, Claude doesn't start. A status line shows which account a

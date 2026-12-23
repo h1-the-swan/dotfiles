@@ -12,7 +12,7 @@
 #                                   on a line each. Then the same for
 #                                   CLAUDE_ACCOUNT, if it's set
 #
-# docs/claude-router.md describes the account map and CLAUDE_ACCOUNT.
+# docs/claude-router.md describes the Claude account map and CLAUDE_ACCOUNT.
 #
 # Works in bash 3.2, which macOS ships. There, expanding an empty array counts
 # as an unset variable, so arrays that can be empty are written ${a[@]+"${a[@]}"}.

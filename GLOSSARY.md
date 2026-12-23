@@ -20,14 +20,14 @@ _Avoid_: Common config, core
 Private or machine-specific settings that are never committed.
 _Avoid_: Overrides, secrets file
 
-**Default account**:
-The Claude account used in every folder that the account map doesn't give to another account.
+**Default Claude account**:
+The Claude account used in every folder that the Claude account map doesn't give to another one. "Default account" is fine where the text is already about Claude accounts.
 _Avoid_: Personal account, main account
 
-**Work account**:
-The Claude account used in work folders.
+**Work Claude account**:
+The Claude account used in work folders. "Work account" is fine where the text is already about Claude accounts.
 _Avoid_: Second account, company account
 
-**Account map**:
-The private list of which folders belong to which Claude account.
+**Claude account map**:
+The private list of which folders belong to which Claude account. "Account map" is fine where the text is already about Claude accounts.
 _Avoid_: Routing table, config map

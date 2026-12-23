@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 #
 # Sets up the Claude account router for the current user: links its scripts into
-# ~/.local/bin, makes a config folder for the work account that shares settings
-# with ~/.claude, and adds the status line and startup notice. Then it prints
-# the steps that have to be done by hand. docs/claude-router.md has the details.
+# ~/.local/bin, makes a config folder for the work Claude account that shares
+# settings with ~/.claude, and adds the status line and startup notice. Then it
+# prints the steps that have to be done by hand. docs/claude-router.md has the
+# details.
 #
 # Run it again at any time: it leaves alone anything that is already right.
 # Works in bash 3.2, which macOS ships.
@@ -161,13 +162,13 @@ echo "Now do these by hand. docs/claude-router.md explains each one."
 number=0
 item() { number=$((number + 1)); printf '\n%s. %s\n' "$number" "$1"; }
 if [ ! -e "$map" ]; then
-  item "Write the account map, $(short "$map"). Claude won't start without it:"
+  item "Write the Claude account map, $(short "$map"). Claude won't start without it:"
   cat <<'TEXT'
      ~/work  = ~/.claude-work  you@company.example
      default = you@personal.example
 TEXT
 fi
-item "Sign in to the work account, if you haven't yet:"
+item "Sign in to the work Claude account, if you haven't yet:"
 echo "     CLAUDE_ACCOUNT=work ~/.local/bin/claude-router claude auth login"
 item "Open a new shell and check that 'type claude' says it's a function."
 item "In VS Code, add this to the user settings, or to the remote settings for WSL or SSH:"

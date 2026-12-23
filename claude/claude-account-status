@@ -2,7 +2,7 @@
 """Shows which account a Claude Code session bills, as a status line, or as a
 startup notice with --notice. install-claude-router adds both to settings.json.
 
-It warns in red when the account map gives the session's folder to another
+It warns in red when the Claude account map gives the session's folder to another
 account, when the account in use isn't the one the map expects, when requests go
 to another server, or when something the config folders share is no longer a
 link. A session started with CLAUDE_ACCOUNT gets a yellow note.
