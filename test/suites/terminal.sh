@@ -47,10 +47,15 @@ if have tmux "typing at the prompt"; then
     sees "has vi keys" b vi-4
 
     make_bare_path
-    term_open bare "env PATH='$BARE' $(command -v zsh) -i"
-    prompt_ready bare
-    term_key bare C-r
-    sees "Ctrl-R searches history without fzf" bare "bck-i-search"
+    if sh_run zsh 'command -v fzf' PATH="$BARE" >/dev/null; then
+      # On a Mac the config finds Homebrew's fzf whatever PATH says.
+      skip "way to hide fzf" "Ctrl-R searches history without fzf"
+    else
+      term_open bare "env PATH='$BARE' $(command -v zsh) -i"
+      prompt_ready bare
+      term_key bare C-r
+      sees "Ctrl-R searches history without fzf" bare "bck-i-search"
+    fi
 
     if have fzf "Ctrl-R with fzf"; then
       term_open fzf "zsh -i"; prompt_ready fzf

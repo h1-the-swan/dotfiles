@@ -34,7 +34,8 @@ PS1+='in \[\e[1;36m\]\W\[\e[0m\]'
 PS1+='$_prompt_on\[\e[1;${_prompt_color}m\]$git_branch\[\e[0m\]'
 PS1+='$_prompt_with\[\e[1;35m\]$_prompt_unpushed\[\e[0m\]'
 [ ! -f /.dockerenv ] || PS1+=' (docker)'
-PS1+='\n\$ '
+# zsh has the same prompt without the name, so this shows which shell I'm in.
+PS1+='\nbash \$ '
 case ${PROMPT_COMMAND:-} in
   *_update_prompt*) ;;
   *) PROMPT_COMMAND="_update_prompt${PROMPT_COMMAND:+; $PROMPT_COMMAND}" ;;
