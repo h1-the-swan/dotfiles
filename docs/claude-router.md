@@ -129,9 +129,11 @@ router, as below, instead of setting `CLAUDE_CONFIG_DIR` by hand.
   should show "this folder belongs to work" in red.
 - Change a setting in a work session. `ls -l ~/.claude-work/settings.json` should
   still show a link. Check this again after Claude Code updates.
-- Start a background session in a work folder and run `/status` in it. If its
-  config folder is `~/.claude`, background sessions skip the router and bill the
-  default account. Their status line shows the red warning.
+- Start a background session in a work folder with `claude --bg`, and open it. The
+  status line should show the work account.
+- In a VS Code chat in a work folder, ask Claude to run `echo $CLAUDE_CONFIG_DIR`.
+  It should print the path of `~/.claude-work`. In other folders it prints an
+  empty line.
 
 ## The account map
 
@@ -235,8 +237,11 @@ folder. The chat panel may not show the router's message.
   a claude.ai sign-in. Claude Code stores a Claude Console sign-in without an API
   key outside the config folder, so separate folders don't keep two of those
   apart.
-- **Background sessions haven't been tested.** They may start without going
-  through the router. See [Check that it works](#check-that-it-works).
+- **A background session uses the account it was started from.** In Claude Code
+  2.1.357 on Linux, `claude --bg` in a work folder used the work account. Each
+  account has its own background service, so starting a session for a work folder
+  from the agents view of the default account probably uses the default account.
+  That hasn't been tested. Start background sessions from the folder they're for.
 - **The check runs before the trust prompt.** The router runs `claude auth status`
   in the folder Claude starts in. In Claude Code 2.1.357 on Linux, that didn't
   run a project's `apiKeyHelper` or hooks. Later versions could differ.
