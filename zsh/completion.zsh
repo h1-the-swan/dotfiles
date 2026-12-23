@@ -9,6 +9,8 @@ compinit -i -d ~/.cache/zsh/zcompdump-$ZSH_VERSION
 
 # Lower case also matches upper case.
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
+# Choose from the list of completions with the arrow keys.
+zstyle ':completion:*' menu select
 # Pasting a tab doesn't start completion.
 zstyle ':completion:*' insert-tab pending
 
