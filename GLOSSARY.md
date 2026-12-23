@@ -19,3 +19,15 @@ _Avoid_: Common config, core
 **Local settings**:
 Private or machine-specific settings that are never committed.
 _Avoid_: Overrides, secrets file
+
+**Default account**:
+The Claude account used in every folder that the account map doesn't give to another account.
+_Avoid_: Personal account, main account
+
+**Work account**:
+The Claude account used in work folders.
+_Avoid_: Second account, company account
+
+**Account map**:
+The private list of which folders belong to which Claude account.
+_Avoid_: Routing table, config map

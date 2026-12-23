@@ -13,6 +13,7 @@ esac
 . "$DOTFILES/shell/env.sh"
 . "$DOTFILES/shell/aliases.sh"
 . "$DOTFILES/shell/functions.sh"
+. "$DOTFILES/shell/claude.sh"
 . "$DOTFILES/shell/git-info.sh"
 
 # Last, so that it goes ahead of the folders added above.

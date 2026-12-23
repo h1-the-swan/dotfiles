@@ -1,0 +1,289 @@
+#!/usr/bin/env bash
+#
+# Starts Claude Code with the account that the current folder belongs to, and
+# refuses if that account's config folder is signed in to someone else.
+#
+#   claude-router claude ...        what the claude shell function runs
+#   claude-router /path/claude ...  what VS Code runs, as its process wrapper
+#   claude-router --which           prints the account this folder uses, and who
+#                                   is signed in to it
+#   claude-router --resolve [DIR]   prints the label and config folder that the
+#                                   map gives DIR, then those of CLAUDE_ACCOUNT
+#                                   if it's set
+#
+# docs/claude-router.md describes the account map and CLAUDE_ACCOUNT.
+#
+# Works in bash 3.2, which macOS ships. There, expanding an empty array counts
+# as an unset variable, so arrays that can be empty are written ${a[@]+"${a[@]}"}.
+
+set -u
+unset CDPATH
+
+die() { echo "claude-router: $*" >&2; exit 1; }
+
+map=${CLAUDE_ACCOUNT_MAP:-$HOME/.config/claude-accounts.map}
+override=${CLAUDE_ACCOUNT:-}
+# The full path avoids pyenv, which fails in a folder that asks for a Python
+# version that isn't installed.
+python=/usr/bin/python3
+
+# Prints a full path with its links resolved. The end of the path doesn't have
+# to exist. On macOS a login belongs to one exact spelling of its config folder,
+# so every config folder goes through here before Claude sees it.
+real_path() {
+  local dir=$1 rest=""
+  while [ ! -d "$dir" ]; do
+    rest="/$(basename "$dir")$rest"
+    dir=$(dirname "$dir")
+  done
+  dir=$(cd -P "$dir" 2>/dev/null && pwd) || return 1
+  dir=${dir%/}$rest
+  printf '%s\n' "${dir:-/}"
+}
+
+# Prints the real path of a folder named in the map.
+map_path() { # path, line number
+  local path=$1
+  case $path in
+    "~") path=$HOME ;;
+    "~/"*) path=$HOME/${path#"~/"} ;;
+  esac
+  case $path/ in
+    */../*) die "$map line $2: a path can't contain ..: $1" ;;
+    /*) ;;
+    *) die "$map line $2: a path has to start with / or ~/: $1" ;;
+  esac
+  real_path "$path" || die "$map line $2: can't open $1"
+}
+
+trim() {
+  local text=$1
+  text=${text#"${text%%[![:space:]]*}"}
+  printf '%s' "${text%"${text##*[![:space:]]}"}"
+}
+
+default_config=$(real_path "$HOME/.claude") || die "can't open ~/.claude"
+
+label_of() { # config folder
+  local name
+  [ "$1" != "$default_config" ] || { echo default; return; }
+  name=$(basename "$1")
+  name=${name#.claude-}
+  echo "${name#.}"
+}
+
+# Succeeds if a folder is inside another, or is the same one, and sets depth to
+# the length of the outer folder's path. -ef also matches a path typed in
+# another case on a Mac.
+is_inside() { # inner, outer
+  local dir=$1
+  while :; do
+    if [ "$dir" = "$2" ] || [ "$dir" -ef "$2" ]; then
+      depth=${#dir}
+      return 0
+    fi
+    [ "$dir" != / ] || return 1
+    dir=${dir%/*}
+    dir=${dir:-/}
+  done
+}
+
+# Reads the map for a folder. Sets rule (the folder of the rule that applies, or
+# empty), config (the config folder) and want (who should be signed in). When
+# CLAUDE_ACCOUNT is set, also sets override_config and override_want.
+resolve() { # folder
+  local here=$1 line folder dir label labels=default number=0 best=0 depth=0 have_default="" have_rules=""
+  local -a items default_want
+  default_want=()
+  rule="" config=$default_config want=() override_config="" override_want=()
+  [ -r "$map" ] || die "no map at $map. Create it, or start Claude without the router: command claude"
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    number=$((number + 1))
+    line=${line%$'\r'}
+    line=$(trim "${line%%#*}")
+    [ -n "$line" ] || continue
+    have_rules=1
+    case $line in *=*) ;; *) die "$map line $number has no '=': $line" ;; esac
+    folder=$(trim "${line%%=*}")
+    items=()
+    read -r -a items <<< "${line#*=}"
+    case " ${items[*]-} " in *" org: "*) die "$map line $number: org: needs an organization ID" ;; esac
+
+    if [ "$folder" = default ]; then
+      [ -z "$have_default" ] || die "$map line $number: a second 'default' line"
+      have_default=1
+      default_want=(${items[@]+"${items[@]}"})
+      continue
+    fi
+
+    [ -n "$folder" ] && [ "${#items[@]}" -gt 0 ] ||
+      die "$map line $number needs a folder and a config folder: $line"
+    folder=$(map_path "$folder" "$number") || exit 1
+    dir=$(map_path "${items[0]}" "$number") || exit 1
+    label=$(label_of "$dir")
+    [ "$label" != default ] || [ "$dir" = "$default_config" ] ||
+      die "$map line $number: only ~/.claude can have the label 'default', so rename $dir"
+    case " $labels " in *" $label "*) ;; *) labels="$labels $label" ;; esac
+
+    if is_inside "$here" "$folder"; then
+      if [ "$depth" -eq "$best" ]; then
+        die "$map line $number: a second rule for $folder"
+      elif [ "$depth" -gt "$best" ]; then
+        best=$depth rule=$folder config=$dir
+        want=("${items[@]:1}")
+      fi
+    fi
+    if [ "$label" = "$override" ]; then
+      [ -z "$override_config" ] || [ "$override_config" = "$dir" ] ||
+        die "$map gives the label '$override' to two config folders: $override_config and $dir"
+      override_config=$dir
+      override_want+=("${items[@]:1}")
+    fi
+  done < "$map"
+  [ -n "$have_rules" ] || die "$map has no rules in it"
+
+  [ -n "$rule" ] || want=(${default_want[@]+"${default_want[@]}"})
+  if [ "$override" = default ]; then
+    override_config=$default_config
+    override_want+=(${default_want[@]+"${default_want[@]}"})
+  elif [ -n "$override" ] && [ -z "$override_config" ]; then
+    die "CLAUDE_ACCOUNT=$override names no account in $map. Labels: $labels"
+  fi
+}
+
+# Asks Claude who is signed in. Sets logged_in to yes, no or unknown, and method,
+# email, org_id, org_name and key_source, and who, which describes them all.
+read_sign_in() { # program
+  logged_in="" method="" email="" org_id="" org_name="" key_source=""
+  # Without the command line tools, /usr/bin/python3 on a Mac only offers to
+  # install them.
+  case $OSTYPE in
+    darwin*) xcode-select -p >/dev/null 2>&1 ||
+      die "checking the sign-in needs Python 3. Install Apple's command line tools: xcode-select --install" ;;
+  esac
+  [ -x "$python" ] || die "checking the sign-in needs Python 3 at $python"
+
+  IFS=$'\037' read -r logged_in method email org_id org_name key_source < <(
+    "$python" -I - "$1" "${CLAUDE_ROUTER_TIMEOUT:-20}" 2>/dev/null <<'PYTHON'
+import json, os, signal, subprocess, sys
+
+# Its own process group, so that a timeout also stops anything it started.
+process = subprocess.Popen([sys.argv[1], "auth", "status", "--json"], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+try:
+    out = process.communicate(timeout=float(sys.argv[2]))[0].decode("utf-8", "replace")
+except subprocess.TimeoutExpired:
+    os.killpg(process.pid, signal.SIGKILL)
+    sys.exit(1)
+answer, _ = json.JSONDecoder().raw_decode(out[out.index("{"):])
+
+if answer.get("loggedIn") is True:
+    logged_in = "yes"
+elif answer.get("loggedIn") is False and answer.get("authMethod") == "none":
+    logged_in = "no"
+else:
+    logged_in = "unknown"
+fields = [str(answer.get(key) or "") for key in ("authMethod", "email", "orgId", "orgName", "apiKeySource")]
+clean = ["".join(c if c.isprintable() else " " for c in field) for field in fields]
+sys.stdout.buffer.write(("\037".join([logged_in] + clean) + "\n").encode("utf-8"))
+PYTHON
+  )
+  logged_in=${logged_in:-unknown}
+
+  case $logged_in in
+    unknown) who="sign-in status unknown" ;;
+    no) who="not signed in" ;;
+    *)
+      if [ "$method" = claude.ai ]; then
+        who="$email${org_name:+ ($org_name)}"
+      else
+        who="$method${key_source:+ from $key_source}"
+      fi
+      ;;
+  esac
+}
+
+# Succeeds if the account that is signed in is everything the map expects.
+sign_in_matches() {
+  local item result=0
+  shopt -s nocasematch
+  for item in "${want[@]}"; do
+    case $item in
+      org:*) [[ "$org_id" == "${item#org:}" ]] || result=1 ;;
+      # Unquoted, so that * in the map works as a wildcard.
+      *) [[ "$method" == claude.ai && "$email" == $item ]] || result=1 ;;
+    esac
+  done
+  shopt -u nocasematch
+  return $result
+}
+
+if [ "${1:-}" = --resolve ]; then
+  here=$(real_path "${2:-.}") || die "can't open ${2:-this folder}"
+  resolve "$here"
+  printf '%s\n%s\n' "$(label_of "$config")" "$config"
+  [ -z "$override" ] || printf '%s\n%s\n' "$override" "$override_config"
+  exit 0
+fi
+
+here=$(pwd -P) || die "can't tell which folder this is"
+resolve "$here"
+folder_label=$(label_of "$config")
+subject=${rule:-This folder}
+if [ -n "$override" ]; then
+  config=$override_config
+  want=(${override_want[@]+"${override_want[@]}"})
+  subject="CLAUDE_ACCOUNT=$override"
+fi
+label=$(label_of "$config")
+
+if [ "$config" = "$default_config" ]; then
+  # Setting this to ~/.claude would make Claude look for .claude.json in there.
+  unset CLAUDE_CONFIG_DIR
+else
+  [ -d "$config" ] || die "$config (for $subject) does not exist"
+  export CLAUDE_CONFIG_DIR="$config"
+fi
+
+which_only=""
+if [ "${1:-}" = --which ]; then
+  which_only=1
+  set -- claude
+elif [ $# -eq 0 ] || { [ "$1" != claude ] && ! command -v -- "$1" >/dev/null; }; then
+  set -- claude "$@"
+fi
+command -v -- "$1" >/dev/null || die "can't find the program '$1'"
+
+if [ -n "$which_only" ]; then
+  read_sign_in "$1"
+  note=""
+  [ "$label" = "$folder_label" ] || note=" (override; this folder belongs to $folder_label)"
+  echo "$label · $who$note"
+  exit 0
+fi
+
+# These don't start a session. Leaving them out of the check means that
+# claude auth login can fix a wrong sign-in.
+check=1
+case ${2:-} in auth | update | --version | -v | --help | -h) check="" ;; esac
+
+if [ -n "$check" ] && [ "${#want[@]}" -gt 0 ]; then
+  read_sign_in "$1"
+  if [ "$logged_in" = unknown ]; then
+    die "couldn't check who '$label' is signed in as, because $1 auth status failed or gave an unexpected answer. Claude was not started."
+  elif [ "$logged_in" = no ]; then
+    echo "claude-router: '$label' isn't signed in yet. Sign in as ${want[*]}." >&2
+  elif ! sign_in_matches; then
+    {
+      echo "claude-router: STOPPED. $subject should use ${want[*]},"
+      echo "  but $config is signed in as $who."
+      [ "$method" = claude.ai ] ||
+        echo "  An API key or token in the environment or in settings.json overrides the sign-in."
+      echo "  To fix it, run '${override:+CLAUDE_ACCOUNT=$override }claude auth login' in this folder and sign in as the right account."
+    } >&2
+    exit 1
+  fi
+fi
+
+exec "$@"

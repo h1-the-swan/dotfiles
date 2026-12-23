@@ -42,6 +42,16 @@ This installs zsh, zsh-autosuggestions, fzf, zoxide, tmux, Vim and git with apt
 (using `sudo`) or Homebrew. The config works without them, and each feature
 turns on once its tool is installed.
 
+### Claude accounts
+
+```sh
+~/.dotfiles/install-claude-router
+```
+
+This lets one machine use two Claude Code accounts and picks the account from
+the folder Claude starts in. It's separate from `install`, which doesn't touch
+Claude. See [docs/claude-router.md](docs/claude-router.md).
+
 ## Update
 
 Run `git pull` in the checkout, then `reload!` in open shells. If the pull adds a
@@ -69,6 +79,7 @@ anything you need from `~/.localrc`, `~/.config_vars.zsh`,
 These files are never committed:
 
 - `~/.shellrc.local` is loaded last by both shells, so it can override anything.
+- `~/.config/claude-accounts.map` says which folders use which Claude account.
 - `~/.gitconfig` holds the git identity and whatever `git config --global`
   writes. Its settings win over the shared ones.
 
@@ -82,6 +93,7 @@ These files are never committed:
 | `git`   | Shared git settings and the global ignore file. |
 | `tmux`  | tmux config. |
 | `vim`   | Vim config and colour theme. |
+| `claude` | The router that picks a Claude account for each folder, and its status line. |
 | `test`  | Tests. |
 
 zsh uses vi keys at the prompt, and Ctrl-D doesn't close the shell. Type `exit`.

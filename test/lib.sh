@@ -164,7 +164,8 @@ backups() { # file name; prints how many backups of it exist
 real_home_state() {
   local f
   for f in .zshrc .bashrc .bash_profile .profile .gitconfig .gitignore .vimrc .vim .tmux.conf \
-    .atom .irbrc .gemrc .shellrc.local; do
+    .atom .irbrc .gemrc .shellrc.local .config/claude-accounts.map .local/bin/claude-router \
+    .local/bin/claude-account-status .claude-work/.shared-links; do
     if [ -L "$REAL_HOME/$f" ]; then echo "$f -> $(readlink "$REAL_HOME/$f")"
     elif [ -f "$REAL_HOME/$f" ]; then echo "$f $(cksum < "$REAL_HOME/$f")"
     elif [ -d "$REAL_HOME/$f" ]; then echo "$f folder"; fi
