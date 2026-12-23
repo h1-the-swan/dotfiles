@@ -37,11 +37,35 @@ if [ $# -eq 0 ]; then
   done
 fi
 
+# The suites start interactive shells, which would take over the terminal that
+# this runs in. A session of its own keeps each suite away from it. macOS has no
+# setsid command, but it has Perl.
+if command -v setsid >/dev/null; then
+  detached() { exec setsid "$@"; }
+elif command -v perl >/dev/null; then
+  detached() { exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die $!' "$@"; }
+else
+  detached() { exec "$@"; }
+fi
+
+pids=""
+stop_suites() {
+  local pid
+  # Ctrl-C doesn't reach the other sessions.
+  for pid in $pids; do kill -TERM -- "-$pid" "$pid" 2>/dev/null; done
+  wait
+  exit 1
+}
+trap stop_suites INT TERM
+
 before=$(real_home_state)
+echo "Running: $*"
 for suite in "$@"; do
-  "$BASH" "$SOURCE/test/run" --one "$suite" "$T/$suite.counts" > "$T/$suite.out" 2>&1 &
+  detached "$BASH" "$SOURCE/test/run" --one "$suite" "$T/$suite.counts" > "$T/$suite.out" 2>&1 < /dev/null &
+  pids="$pids $!"
 done
 wait
+trap 'exit 1' INT TERM
 
 for suite in "$@"; do
   cat "$T/$suite.out"
