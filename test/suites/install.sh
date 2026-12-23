@@ -67,7 +67,8 @@ check "keeps other dead links" "$(readlink "$H/.not-ours")" "$H/gone"
 check "replaces the old zsh link without a backup" "$(readlink "$H/.zshrc") $(backups .zshrc)" "$old/zsh/zshrc 0"
 check "makes .gitconfig a private file" "$([ -L "$H/.gitconfig" ] && echo link || echo file)" file
 check "keeps the git identity" "$(in_home git config user.name) $(in_home git config user.email)" "Ada Example ada@example.com"
-check "keeps the credential helpers" "$(in_home git config --get-all credential.helper; in_home git config --get-all credential.https://example.com.helper)" "$(printf 'cache\n\nstore')"
+# Only from ~/.gitconfig, because macOS has a helper in its system settings.
+check "keeps the credential helpers" "$(in_home git config --global --get-all credential.helper; in_home git config --global --get-all credential.https://example.com.helper)" "$(printf 'cache\n\nstore')"
 check "drops the other old git settings" "$(in_home git config help.autocorrect)" prompt
 contains "names the dropped git settings" "$out" "commit.gpgsign help.autocorrect url.*.insteadof"
 lacks "doesn't print what could be a password" "$out" secret
