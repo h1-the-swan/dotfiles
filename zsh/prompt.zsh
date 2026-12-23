@@ -1,4 +1,5 @@
 # Prompt, for example: machine in folder on branch with unpushed (docker)
+# The format comes from https://github.com/ehrenmurdick/config
 
 _update_prompt() {
   git_info

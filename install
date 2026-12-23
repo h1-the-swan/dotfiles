@@ -13,6 +13,7 @@ set -Eeuo pipefail
 
 step="starting up"
 tmp=""
+just_written=""
 trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT
 trap 'echo "Install stopped while $step. Later steps were not done." >&2' ERR
 
@@ -75,6 +76,14 @@ back_up() {
   say "backed up" "$(short "$1") to $(short "$backup")"
 }
 
+# Copies a file's contents to a backup and leaves the file in place.
+copy_to_backup() { # file to copy, path to name the backup after
+  local backup
+  backup=$(backup_name "$2")
+  cp -p "$1" "$backup"
+  say "backed up" "$(short "$2") to $(short "$backup")"
+}
+
 link() { # path in the repo, path in the home folder
   local src="$root/$1" dst="$HOME/$2"
   step="linking ~/$2"
@@ -91,13 +100,17 @@ link() { # path in the repo, path in the home folder
 }
 
 # Makes sure a file has one line from this script, creating the file if needed.
-# A line from a checkout in another folder is replaced.
+# A line from a checkout in another folder is replaced. An existing file is
+# backed up first, unless this script has just written it.
 add_line() { # file, line, top or bottom
   local file=$1 line="$2 $marker" rest=""
   step="updating $(short "$file")"
   if [ -f "$file" ] && grep -qxF -- "$line" "$file"; then
     say "already right" "$(short "$file")"
     return
+  fi
+  if [ -f "$file" ] && [ "$file" != "$just_written" ]; then
+    copy_to_backup "$file" "$file"
   fi
   tmp=$(mktemp "$HOME/.dotfiles-install.XXXXXX")
   {
@@ -115,7 +128,7 @@ add_line() { # file, line, top or bottom
 
 # In the old layout ~/.gitconfig was a link to a file inside the repo.
 move_old_gitconfig() {
-  local dst="$HOME/.gitconfig" old backup entry
+  local dst="$HOME/.gitconfig" old entry dropped
   step="moving ~/.gitconfig over from the old layout"
   [ -L "$dst" ] || return 0
   old=$(follow_links "$dst")
@@ -131,9 +144,7 @@ move_old_gitconfig() {
   # Stop here if git can't read the file, before changing anything.
   git config -f "$old" --includes --list >/dev/null
 
-  backup=$(backup_name "$dst")
-  cp -p "$old" "$backup"
-  say "backed up" "~/.gitconfig to $(short "$backup")"
+  copy_to_backup "$old" "$dst"
 
   tmp=$(mktemp "$HOME/.dotfiles-install.XXXXXX")
   while IFS= read -r -d '' entry; do
@@ -144,7 +155,15 @@ move_old_gitconfig() {
   # Renaming replaces the link and leaves the file it led to alone.
   mv -f "$tmp" "$dst"
   tmp=""
+  just_written=$dst
   say "replaced" "~/.gitconfig, keeping any name, email and credential helper"
+
+  # Leave out the middle of names like url.<address>.insteadOf, because an
+  # address can hold a password.
+  dropped=$(git config -f "$old" --includes --name-only --list |
+    { grep -vE '^(user\.name|user\.email|credential\.(.*\.)?helper)$' || true; } |
+    sed 's/\..*\./.*./' | LC_ALL=C sort -u | tr '\n' ' ')
+  [ -z "$dropped" ] || say "note" "these old git settings are now only in the backup: $dropped"
 }
 
 remove_dead_links() {

@@ -117,6 +117,17 @@ test_shell() { # shell
   contains "prompt says when commits are unpushed" "$(prompt_in "$sh" clone | plain)" "with unpushed"
   in_home git -C clone checkout -q --detach
   contains "prompt shows the commit when there's no branch" "$(prompt_in "$sh" clone | plain)" "on $(in_home git -C clone rev-parse --short HEAD)"
+  # Repos made by someone else can name commands for git to run.
+  in_home git init -q unpacked
+  in_home git -C unpacked config core.fsmonitor "touch '$H/ran-unpacked'; false"
+  prompt_in "$sh" unpacked >/dev/null
+  check "a downloaded repo's config can't run commands" "$(find "$H" -name ran-unpacked)" ""
+  in_home git init -q --bare cloned/inner
+  in_home git --git-dir=cloned/inner config core.bare false
+  in_home git --git-dir=cloned/inner config core.worktree "$H/cloned/inner"
+  in_home git --git-dir=cloned/inner config core.fsmonitor "touch '$H/ran-cloned'; false"
+  prompt_in "$sh" cloned/inner >/dev/null
+  check "a repo hidden inside a clone can't run commands" "$(find "$H" -name ran-cloned)" ""
   in_home git init -q empty
   in_home git -C empty symbolic-ref HEAD refs/heads/main
   contains "prompt works before the first commit" "$(prompt_in "$sh" empty | plain)" "in empty on main"

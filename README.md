@@ -19,12 +19,18 @@ be run again at any time. It:
 - adds one line to the top of `~/.gitconfig` that includes the shared git
   settings, or to `~/.config/git/config` on a machine that uses that file
 - creates a `~/.bash_profile` that loads `~/.bashrc`, if bash has no login file
-- backs up anything it replaces, as `<name>.backup.<date and time>`
+- moves any existing `~/.vim` folder to a backup, so its plugins stop loading
+- backs up any other file it replaces or edits, including `~/.gitignore`. Backups
+  are named `<name>.backup.<date and time>`.
 
 It doesn't change the login shell. To use zsh by default, run
 `chsh -s "$(command -v zsh)"`.
 
 If git has no name and email yet, `install` prints the commands that set them.
+
+To undo it, delete the links, remove the lines ending in
+`# added by dotfiles install` from `~/.bashrc` and the git config, and rename the
+backups to their original names.
 
 ### Optional tools
 
@@ -53,7 +59,8 @@ cd ~/.dotfiles && git pull && ./install
 
 This removes the dead links, moves an old `~/.vim` folder to a backup, and turns
 `~/.gitconfig` into a private file that keeps your name, email and credential
-helper. Other settings from the old git config are only in its backup. Move
+helper. Other settings from the old git config, such as commit signing, are only
+in its backup, and `install` lists their names. Move
 anything you need from `~/.localrc`, `~/.config_vars.zsh`,
 `~/.anaconda_path.zsh` and `~/.tex_path.zsh` to `~/.shellrc.local`.
 
@@ -76,6 +83,8 @@ These files are never committed:
 | `tmux`  | tmux config. |
 | `vim`   | Vim config and colour theme. |
 | `test`  | Tests. |
+
+zsh uses vi keys at the prompt, and Ctrl-D doesn't close the shell. Type `exit`.
 
 Some commands worth knowing:
 
@@ -103,5 +112,6 @@ same script on Ubuntu and macOS.
 ## Credit
 
 This began as a fork of [Zach Holman's dotfiles](https://github.com/holman/dotfiles)
-and still uses parts of it, under the [MIT licence](LICENSE.md). The Vim theme is
+and still uses parts of it, under the [MIT licence](LICENSE.md). The prompt's format comes from
+[Ehren Murdick's config](https://github.com/ehrenmurdick/config). The Vim theme is
 Tomorrow Night, with [its own licence](vim/colors/LICENSE-tomorrow-theme.md).

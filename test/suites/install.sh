@@ -39,19 +39,21 @@ check "backs up the .vim folder" "$(cat "$H"/.vim.backup.*/plugin/x.vim)" "old p
 check "backs up a link" "$(readlink "$H"/.tmux.conf.backup.*)" "$H/elsewhere/tmux.conf"
 check "backs up the git ignore file" "$(cat "$H"/.gitignore.backup.*)" "old ignore"
 contains "says what it backed up" "$out" "backed up  ~/.zshrc"
+check "backs up .bashrc before adding to it" "$(cat "$H"/.bashrc.backup.*)" "$(printf 'export ADMIN=1\nalias mine=true')"
+check "backs up .gitconfig before adding to it" "$(in_home git config -f "$(ls "$H"/.gitconfig.backup.*)" user.email)" ada@example.com
 check "keeps .bashrc and adds one line" "$(sed '$d' "$H/.bashrc")" "$(printf 'export ADMIN=1\nalias mine=true')"
 check "keeps the git identity" "$(in_home git config user.email)" ada@example.com
 check "lets the machine's own git settings win" "$(in_home git config pull.rebase)" true
 check "adds the shared git settings" "$(in_home git config init.defaultBranch)" main
 lacks "doesn't ask for an identity" "$out" "git config --global user.name"
 install_here >/dev/null
-check "makes no more backups when run again" "$(find "$H" -maxdepth 1 -name '*.backup.*' | wc -l | tr -d ' ')" 4
+check "makes no more backups when run again" "$(find "$H" -maxdepth 1 -name '*.backup.*' | wc -l | tr -d ' ')" 6
 
 section "Move over from the old layout"
 new_home
 old="$T/old layout"
 copy_repo "$old"
-printf '[user]\n\tname = Ada Example\n\temail = ada@example.com\n[credential]\n\thelper = cache\n[credential "https://example.com"]\n\thelper =\n\thelper = store\n[help]\n\tautocorrect = 1\n' > "$old/git/gitconfig.symlink"
+printf '[user]\n\tname = Ada Example\n\temail = ada@example.com\n[credential]\n\thelper = cache\n[credential "https://example.com"]\n\thelper =\n\thelper = store\n[help]\n\tautocorrect = 1\n[commit]\n\tgpgsign = true\n[url "https://secret@example.com"]\n\tinsteadOf = x\n' > "$old/git/gitconfig.symlink"
 old_config=$(cat "$old/git/gitconfig.symlink")
 ln -s "$old/git/gitconfig.symlink" "$H/.gitconfig"
 ln -s "$old/zsh/zshrc.symlink" "$H/.zshrc"
@@ -67,6 +69,8 @@ check "makes .gitconfig a private file" "$([ -L "$H/.gitconfig" ] && echo link |
 check "keeps the git identity" "$(in_home git config user.name) $(in_home git config user.email)" "Ada Example ada@example.com"
 check "keeps the credential helpers" "$(in_home git config --get-all credential.helper; in_home git config --get-all credential.https://example.com.helper)" "$(printf 'cache\n\nstore')"
 check "drops the other old git settings" "$(in_home git config help.autocorrect)" prompt
+contains "names the dropped git settings" "$out" "commit.gpgsign help.autocorrect url.*.insteadof"
+lacks "doesn't print what could be a password" "$out" secret
 check "backs up the old git settings" "$(cat "$H"/.gitconfig.backup.*)" "$old_config"
 check "never writes through the old link" "$(cat "$old/git/gitconfig.symlink")" "$old_config"
 contains "mentions old local settings files" "$out" ".shellrc.local"

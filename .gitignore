@@ -1,5 +1,7 @@
 # The old layout kept a private git config here. Machines that haven't moved
 # over yet still have one, and it holds a real name and email.
 git/gitconfig.symlink
+# Atom kept its own data here too, and git leaves that behind after an update.
+atom.symlink/
 
 .scratch/
