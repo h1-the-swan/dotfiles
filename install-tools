@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+#
+# Installs the optional tools with apt or Homebrew. Tools that are already
+# installed are skipped. The config works without any of them.
+
+set -uo pipefail
+
+tools="zsh zsh-autosuggestions fzf zoxide tmux vim git"
+
+stop() { echo "$1" >&2; exit 1; }
+
+installed() {
+  local dir
+  if [ "$1" = zsh-autosuggestions ]; then # a file that zsh loads, with no command
+    for dir in "${HOMEBREW_PREFIX:-/usr/local}/share" /opt/homebrew/share /usr/share /usr/share/zsh/plugins; do
+      [ ! -r "$dir/$1/$1.zsh" ] || return 0
+    done
+    return 1
+  fi
+  command -v "$1" >/dev/null 2>&1
+}
+
+missing=""
+for tool in $tools; do
+  if installed "$tool"; then
+    echo "already installed  $tool"
+  else
+    missing="$missing $tool"
+  fi
+done
+[ -n "$missing" ] || { echo "Nothing to install."; exit 0; }
+
+case $OSTYPE in
+  darwin*)
+    # A new Homebrew may not be on PATH yet.
+    PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+    command -v brew >/dev/null || stop "Install Homebrew first: https://brew.sh"
+    install_tool() { brew install "$1"; }
+    ;;
+  *)
+    command -v apt-get >/dev/null || stop "This only knows how to use apt and Homebrew. Install these yourself:$missing"
+    as_root=""
+    if [ "$(id -u)" -ne 0 ]; then
+      as_root=sudo
+      { command -v sudo >/dev/null && sudo -v; } ||
+        stop "Installing tools needs sudo, which you don't have here. The config works without these tools:$missing"
+    fi
+    $as_root apt-get update || stop "Couldn't update the list of packages."
+    install_tool() { $as_root apt-get install -y "$1"; }
+    ;;
+esac
+
+# One at a time, so that a tool this system doesn't offer doesn't block the rest.
+failed=""
+for tool in $missing; do
+  echo "installing  $tool"
+  install_tool "$tool" || failed="$failed $tool"
+done
+[ -z "$failed" ] || stop "Couldn't install:$failed"
+echo "Done. Open a new shell to use the tools."

@@ -1,0 +1,30 @@
+name: Tests
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            require: zsh tmux vim fzf zoxide zsh-autosuggestions git-2.28 non-root docker
+          # The tests use the bash 3.2 that comes with macOS. There's no Docker here.
+          - os: macos-latest
+            require: zsh tmux vim fzf zoxide zsh-autosuggestions git-2.28 non-root
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./install-tools
+      # Other users can write to zsh's folders on GitHub's Ubuntu machines. The
+      # system's zsh config asks about that at every start, before ours loads.
+      - if: runner.os == 'Linux'
+        run: sudo chmod -R go-w /usr/share/zsh /usr/local/share/zsh
+      - run: test/run
+        env:
+          DOTFILES_TEST_REQUIRE: ${{ matrix.require }}

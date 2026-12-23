@@ -1,5 +1,16 @@
-# matches case insensitive for lowercase
-zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
+[[ -z ${HOMEBREW_PREFIX:-} ]] || fpath=($HOMEBREW_PREFIX/share/zsh/site-functions $fpath)
+typeset -U fpath
 
-# pasting with tabs doesn't perform completion
+# compinit reuses its saved list until the number of completions changes. -i
+# skips folders that other users can write to, without asking.
+mkdir -p ~/.cache/zsh
+autoload -Uz compinit
+compinit -i -d ~/.cache/zsh/zcompdump-$ZSH_VERSION
+
+# Lower case also matches upper case.
+zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
+# Pasting a tab doesn't start completion.
 zstyle ':completion:*' insert-tab pending
+
+_c() { _files -W "$PROJECTS" -/ }
+compdef _c c

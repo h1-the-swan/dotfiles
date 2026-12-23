@@ -1,88 +1,117 @@
-# holman does dotfiles
+# dotfiles
 
-## dotfiles
+My shell, editor, tmux and git configuration. It works on Linux, WSL and macOS,
+including machines where I have no `sudo` and only bash is available.
 
-Your dotfiles are how you personalize your system. These are mine.
-
-I was a little tired of having long alias files and everything strewn about
-(which is extremely common on other dotfiles projects, too). That led to this
-project being much more topic-centric. I realized I could split a lot of things
-up into the main areas I used (Ruby, git, system libraries, and so on), so I
-structured the project accordingly.
-
-If you're interested in the philosophy behind why projects like these are
-awesome, you might want to [read my post on the
-subject](http://zachholman.com/2010/08/dotfiles-are-meant-to-be-forked/).
-
-## install
-
-Run this:
+## Set up a machine
 
 ```sh
-git clone https://github.com/holman/dotfiles.git ~/.dotfiles
-cd ~/.dotfiles
-script/bootstrap
+git clone https://github.com/h1-the-swan/dotfiles.git ~/.dotfiles
+~/.dotfiles/install
 ```
 
-This will symlink the appropriate files in `.dotfiles` to your home directory.
-Everything is configured and tweaked within `~/.dotfiles`.
+The checkout can be in any folder. `install` needs only git and bash, and it can
+be run again at any time. It:
 
-The main file you'll want to change right off the bat is `zsh/zshrc.symlink`,
-which sets up a few paths that'll be different on your particular machine.
+- links the zsh, Vim and tmux config and the global git ignore file into the
+  home folder
+- adds one line to `~/.bashrc` that loads the bash settings
+- adds one line to the top of `~/.gitconfig` that includes the shared git
+  settings, or to `~/.config/git/config` on a machine that uses that file
+- creates a `~/.bash_profile` that loads `~/.bashrc`, if bash has no login file
+- moves any existing `~/.vim` folder to a backup, so its plugins stop loading
+- backs up any other file it replaces or edits, including `~/.gitignore`. Backups
+  are named `<name>.backup.<date and time>`.
 
-`dot` is a simple script that installs some dependencies, sets sane OS X
-defaults, and so on. Tweak this script, and occasionally run `dot` from
-time to time to keep your environment fresh and up-to-date. You can find
-this script in `bin/`.
+It doesn't change the login shell. To use zsh by default, run
+`chsh -s "$(command -v zsh)"`.
 
-## topical
+If git has no name and email yet, `install` prints the commands that set them.
 
-Everything's built around topic areas. If you're adding a new area to your
-forked dotfiles — say, "Java" — you can simply add a `java` directory and put
-files in there. Anything with an extension of `.zsh` will get automatically
-included into your shell. Anything with an extension of `.symlink` will get
-symlinked without extension into `$HOME` when you run `script/bootstrap`.
+To undo it, delete the links, remove the lines ending in
+`# added by dotfiles install` from `~/.bashrc` and the git config, and rename the
+backups to their original names.
 
-## what's inside
+### Optional tools
 
-A lot of stuff. Seriously, a lot of stuff. Check them out in the file browser
-above and see what components may mesh up with you.
-[Fork it](https://github.com/holman/dotfiles/fork), remove what you don't
-use, and build on what you do use.
+```sh
+~/.dotfiles/install-tools
+```
 
-## components
+This installs zsh, zsh-autosuggestions, fzf, zoxide, tmux, Vim and git with apt
+(using `sudo`) or Homebrew. The config works without them, and each feature
+turns on once its tool is installed.
 
-There's a few special files in the hierarchy.
+## Update
 
-- **bin/**: Anything in `bin/` will get added to your `$PATH` and be made
-  available everywhere.
-- **topic/\*.zsh**: Any files ending in `.zsh` get loaded into your
-  environment.
-- **topic/path.zsh**: Any file named `path.zsh` is loaded first and is
-  expected to setup `$PATH` or similar.
-- **topic/completion.zsh**: Any file named `completion.zsh` is loaded
-  last and is expected to setup autocomplete.
-- **topic/\*.symlink**: Any files ending in `*.symlink` get symlinked into
-  your `$HOME`. This is so you can keep all of those versioned in your dotfiles
-  but still keep those autoloaded files in your home directory. These get
-  symlinked in when you run `script/bootstrap`.
+Run `git pull` in the checkout, then `reload!` in open shells. If the pull adds a
+new config file, run `install` again to link it.
 
-## bugs
+### Moving over from the old layout
 
-I want this to work for everyone; that means when you clone it down it should
-work for you even though you may not have `rbenv` installed, for example. That
-said, I do use this as *my* dotfiles, so there's a good chance I may break
-something if I forget to make a check for a dependency.
+Machines set up before the redesign have links to `*.symlink` files that no
+longer exist. Run the installer straight after pulling, because new shells have
+no config in between:
 
-If you're brand-new to the project and run into any blockers, please
-[open an issue](https://github.com/holman/dotfiles/issues) on this repository
-and I'd love to get it fixed for you!
+```sh
+cd ~/.dotfiles && git pull && ./install
+```
 
-## thanks
+This removes the dead links, moves an old `~/.vim` folder to a backup, and turns
+`~/.gitconfig` into a private file that keeps your name, email and credential
+helper. Other settings from the old git config, such as commit signing, are only
+in its backup, and `install` lists their names. Move
+anything you need from `~/.localrc`, `~/.config_vars.zsh`,
+`~/.anaconda_path.zsh` and `~/.tex_path.zsh` to `~/.shellrc.local`.
 
-I forked [Ryan Bates](http://github.com/ryanb)' excellent
-[dotfiles](http://github.com/ryanb/dotfiles) for a couple years before the
-weight of my changes and tweaks inspired me to finally roll my own. But Ryan's
-dotfiles were an easy way to get into bash customization, and then to jump ship
-to zsh a bit later. A decent amount of the code in these dotfiles stem or are
-inspired from Ryan's original project.
+## Private and machine-specific settings
+
+These files are never committed:
+
+- `~/.shellrc.local` is loaded last by both shells, so it can override anything.
+- `~/.gitconfig` holds the git identity and whatever `git config --global`
+  writes. Its settings win over the shared ones.
+
+## What's here
+
+| Folder  | Contents |
+| ------- | -------- |
+| `shell` | Settings that both zsh and bash load, starting from `init.sh`. `linux.sh` and `mac.sh` are for one system only. |
+| `zsh`   | The main shell: options, completion, keys, prompt and optional tools, loaded in order by `zshrc`. |
+| `bash`  | A smaller setup for machines without zsh. |
+| `git`   | Shared git settings and the global ignore file. |
+| `tmux`  | tmux config. |
+| `vim`   | Vim config and colour theme. |
+| `test`  | Tests. |
+
+zsh uses vi keys at the prompt, and Ctrl-D doesn't close the shell. Type `exit`.
+
+Some commands worth knowing:
+
+- `c <project>` goes to a folder in `~/code`. Tab completes the name. Set
+  `PROJECTS` in `~/.shellrc.local` to use a different folder.
+- `extract <file>` unpacks most kinds of archive.
+- `tunnel <port> <host>` reaches a port on another machine at the same local
+  port.
+- `pubkey` copies my SSH public key, or prints it if there's no clipboard.
+- `lastlog` opens the newest `.log` file in the current folder.
+- `reload!` loads the shell config again.
+- `z <name>` jumps to a folder I visit often (needs zoxide).
+
+## Tests
+
+```sh
+test/run
+```
+
+This installs into throwaway home folders and drives real shells, git, tmux and
+Vim there. Checks are skipped when the program they need is missing. With Docker,
+it also tests a machine that has only git and bash 3.2. GitHub Actions runs the
+same script on Ubuntu and macOS.
+
+## Credit
+
+This began as a fork of [Zach Holman's dotfiles](https://github.com/holman/dotfiles)
+and still uses parts of it, under the [MIT licence](LICENSE.md). The prompt's format comes from
+[Ehren Murdick's config](https://github.com/ehrenmurdick/config). The Vim theme is
+Tomorrow Night, with [its own licence](vim/colors/LICENSE-tomorrow-theme.md).
