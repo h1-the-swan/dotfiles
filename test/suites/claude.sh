@@ -20,7 +20,7 @@ if [ "$1 $2 $3" = "auth status --json" ]; then
   cat "$dir/fake-auth"
   exit
 fi
-echo "started config=${CLAUDE_CONFIG_DIR-unset} args=$*"
+echo "started config=${CLAUDE_CONFIG_DIR-unset} args=$*${CLAUDE_SECURESTORAGE_CONFIG_DIR+ other login}"
 [ "$1" != -p ] || cat'
   signed_in .claude me@home.example "$HOME_ORG"
   signed_in .claude-work me@work.example "$WORK_ORG"
@@ -63,9 +63,13 @@ if have python3 "the Claude router"; then
   check "starts the program that VS Code names" "$(router work -- "$H/stubs/claude" --x)" "started config=$H/.claude-work args=--x"
   check "keeps standard input for Claude" "$(echo question | router work -- claude -p)" \
     "$(printf 'started config=%s args=-p\nquestion' "$H/.claude-work")"
+  for dir in work workshop; do
+    lacks "never takes the login from another folder ($dir)" \
+      "$(router $dir CLAUDE_SECURESTORAGE_CONFIG_DIR="$H/.claude" -- claude)" "other login"
+  done
   check "--which says which account a folder uses" "$(router work -- --which)" "work · me@work.example (Org of me@work.example)"
   check "--resolve works for a folder that doesn't exist" "$(router . -- --resolve "$H/work/new/one")" \
-    "$(printf 'work\n%s' "$H/.claude-work")"
+    "$(printf 'work\n%s\nme@work.example org:%s' "$H/.claude-work" "$WORK_ORG")"
 
   section "Claude router: checking the sign-in"
   stopped() { # name, folder, text wanted, VAR=value...
@@ -95,12 +99,26 @@ if have python3 "the Claude router"; then
   contains "says who should sign in" "$out" "Sign in as *@work.example"
   echo '{"loggedIn": true, "authMethod": "api_key", "apiKeySource": "ANTHROPIC_API_KEY"}' > "$H/.claude-work/fake-auth"
   stopped "stops when an API key would be billed" work "api_key from ANTHROPIC_API_KEY"
+  contains "says that signing in again won't help then" "$(router work -- claude)" "Signing in again won't help"
+  printf '{"loggedIn": true, "authMethod": "api_key", "orgId": "%s"}' "$WORK_ORG" > "$H/.claude-work/fake-auth"
+  write_map "~/work = ~/.claude-work org:$WORK_ORG"
+  stopped "an organization only counts for a claude.ai sign-in" work STOPPED
+  signed_in .claude-work me@work.example "$WORK_ORG"
+  stopped "stops when a named profile would be used" work ANTHROPIC_PROFILE ANTHROPIC_PROFILE=other
+  signed_in .claude-work me@home.example "$HOME_ORG"
+  check "--version skips the check" "$(router work -- claude --version)" "started config=$H/.claude-work args=--version"
+  contains "--version with anything else doesn't" "$(router work -- claude --version -p hi)" STOPPED
   echo 'something else' > "$H/.claude-work/fake-auth"
   stopped "stops when the answer can't be read" work "couldn't check"
   : > "$H/.claude-work/hang"
   stopped "stops when there's no answer" work "couldn't check" CLAUDE_ROUTER_TIMEOUT=1
   stub xcode-select 'exit 2'
   stopped "stops on a Mac without Python" work "xcode-select --install" OSTYPE=darwin23
+
+  mkdir "$H/work"$'\n'
+  out=$(in_home PATH="$H/stubs:$BASE_PATH" "$BASH_BIN" -c 'cd "$1" && exec "$2" claude' - "$H/work"$'\n' "$REPO/claude/claude-router" 2>&1)
+  contains "stops in a folder with a newline in its name" "$out" "contains a newline"
+  lacks "stops in a folder with a newline in its name, and doesn't start Claude" "$out" "started config"
 
   section "Claude router: the override"
   claude_home
@@ -139,20 +157,40 @@ if have python3 "the Claude router"; then
     printf '{"workspace": {"project_dir": "%s"}, "model": {"display_name": "Model 1"}}' "$H/$dir" |
       in_home PATH="$H/stubs:$BASE_PATH" "$@" "$REPO/claude/claude-account-status" ${notice:+--notice} 2>&1 | plain
   }
-  account_file() { # .claude.json, email, organization
-    printf '{"oauthAccount": {"emailAddress": "%s", "organizationName": "%s"}}' "$2" "$3" > "$H/$1"
+  account_file() { # .claude.json, email, organization, its ID
+    printf '{"oauthAccount": {"emailAddress": "%s", "organizationName": "%s", "organizationUuid": "%s"}}' \
+      "$2" "$3" "$4" > "$H/$1"
   }
   notice=""
   claude_home
-  account_file .claude.json me@home.example Home
-  account_file .claude-work/.claude.json me@work.example Work
+  account_file .claude.json me@home.example Home "$HOME_ORG"
+  account_file .claude-work/.claude.json me@work.example Work "$WORK_ORG"
   in_work="CLAUDE_CONFIG_DIR=$H/.claude-work"
   check "shows the default account" "$(status workshop)" " DEFAULT  me@home.example (Home)  ·  Model 1"
   check "shows the work account" "$(status work/repo "$in_work")" " WORK  me@work.example (Work)  ·  Model 1"
   contains "warns when a session started without the router" "$(status work/repo)" "this folder belongs to work"
   contains "notes an override" "$(status workshop "$in_work" CLAUDE_ACCOUNT=work)" "override: this folder belongs to default"
   contains "warns when the override isn't in effect" "$(status work CLAUDE_ACCOUNT=work)" "CLAUDE_ACCOUNT=work, but this session uses default"
-  contains "shows an API key" "$(status workshop ANTHROPIC_API_KEY=x)" "ANTHROPIC_API_KEY from the environment"
+  for name in ANTHROPIC_API_KEY ANTHROPIC_PROFILE CLAUDE_CODE_USE_BEDROCK; do
+    out=$(status workshop $name=1)
+    contains "shows $name" "$out" "$name from the environment"
+    contains "warns about $name" "$out" "should use me@home.example"
+  done
+  lacks "ignores a cloud provider that's turned off" "$(status workshop CLAUDE_CODE_USE_BEDROCK=0)" BEDROCK
+  out=$(status workshop ANTHROPIC_BASE_URL=http://me:secret@proxy.example/x)
+  contains "warns when requests go to another server" "$out" "ANTHROPIC_BASE_URL sends requests to proxy.example"
+  lacks "doesn't show a password in that address" "$out" secret
+  lacks "doesn't warn about Anthropic's own server" "$(status workshop ANTHROPIC_BASE_URL=https://api.anthropic.com)" BASE_URL
+  account_file .claude-work/.claude.json ME@work.example Work "$WORK_ORG"
+  lacks "ignores case in emails" "$(status work "$in_work")" "should use"
+  account_file .claude-work/.claude.json me@home.example Home "$WORK_ORG"
+  contains "warns when the wrong account signs in during a session" "$(status work "$in_work")" "should use me@work.example"
+  account_file .claude-work/.claude.json me@work.example Work "$HOME_ORG"
+  contains "warns about the wrong organization" "$(status work "$in_work")" "should use me@work.example"
+  contains "checks the account that an override chose" "$(status workshop "$in_work" CLAUDE_ACCOUNT=work)" "should use me@work.example"
+  account_file .claude-work/.claude.json me@work.example 'Wo\u001b[31mrk\nX' "$WORK_ORG"
+  check "leaves control characters out" "$(notice=; status work "$in_work" | grep -c "Wo.\[31mrk X")" 1
+  account_file .claude-work/.claude.json me@work.example Work "$WORK_ORG"
   notice=1
   check "the startup notice names the account" "$(status work "$in_work")" '{"systemMessage": "Billing account: work \u00b7 me@work.example (Work)"}'
   contains "the startup notice warns too" "$(status work)" "WARNING: this folder belongs to work"

@@ -11,8 +11,8 @@
 set -Eeuo pipefail
 
 step="starting up"
-tmp=""
-trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT
+tmp="" staged=""
+trap 'rm -f ${tmp:+"$tmp"} ${staged:+"$staged"}' EXIT
 trap 'echo "Install stopped while $step. Later steps were not done." >&2' ERR
 
 # Find the repo, even when this is run through a link.
@@ -126,9 +126,17 @@ step="updating ~/.claude/settings.json"
 if [ -f "$settings" ] && cmp -s "$tmp" "$settings"; then
   say "already right" "$(short "$settings")"
 else
-  [ ! -f "$settings" ] || copy_to_backup "$settings" "$settings"
-  # Writing into the file keeps its permissions, and keeps it a link if it is one.
-  cat "$tmp" > "$settings"
+  # Replace the file in one step, so that running out of space can't cut it
+  # short. If it's a link, replace what it leads to.
+  real_settings=$(follow_links "$settings")
+  staged=$(mktemp "$real_settings.new.XXXXXX") # only the user can read this
+  if [ -f "$settings" ]; then
+    copy_to_backup "$settings" "$settings"
+    cp -p "$real_settings" "$staged" # for its permissions
+  fi
+  cat "$tmp" > "$staged"
+  mv -f "$staged" "$real_settings"
+  staged=""
   say "updated" "$(short "$settings")"
 fi
 # The closing quote tells the status line from the startup notice.

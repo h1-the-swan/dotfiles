@@ -7,9 +7,10 @@
 #   claude-router /path/claude ...  what VS Code runs, as its process wrapper
 #   claude-router --which           prints the account this folder uses, and who
 #                                   is signed in to it
-#   claude-router --resolve [DIR]   prints the label and config folder that the
-#                                   map gives DIR, then those of CLAUDE_ACCOUNT
-#                                   if it's set
+#   claude-router --resolve [DIR]   prints what the map gives DIR: the label, the
+#                                   config folder and who should be signed in,
+#                                   on a line each. Then the same for
+#                                   CLAUDE_ACCOUNT, if it's set
 #
 # docs/claude-router.md describes the account map and CLAUDE_ACCOUNT.
 #
@@ -28,15 +29,20 @@ override=${CLAUDE_ACCOUNT:-}
 python=/usr/bin/python3
 
 # Prints a full path with its links resolved. The end of the path doesn't have
-# to exist. On macOS a login belongs to one exact spelling of its config folder,
+# to exist. Fails if the path contains a newline, because $(...) drops newlines
+# at the end and so could turn it into the path of another folder. On macOS a login belongs to one exact spelling of its config folder,
 # so every config folder goes through here before Claude sees it.
 real_path() {
   local dir=$1 rest=""
+  case $dir in *$'\n'*) return 1 ;; esac
   while [ ! -d "$dir" ]; do
     rest="/$(basename "$dir")$rest"
     dir=$(dirname "$dir")
   done
-  dir=$(cd -P "$dir" 2>/dev/null && pwd) || return 1
+  # The x keeps any newline at the end of the path.
+  dir=$(cd -P "$dir" 2>/dev/null && pwd && echo x) || return 1
+  dir=${dir%$'\n'x}
+  case $dir in *$'\n'*) return 1 ;; esac
   dir=${dir%/}$rest
   printf '%s\n' "${dir:-/}"
 }
@@ -207,12 +213,13 @@ PYTHON
 # Succeeds if the account that is signed in is everything the map expects.
 sign_in_matches() {
   local item result=0
+  [ "$method" = claude.ai ] || return 1
   shopt -s nocasematch
   for item in "${want[@]}"; do
     case $item in
       org:*) [[ "$org_id" == "${item#org:}" ]] || result=1 ;;
       # Unquoted, so that * in the map works as a wildcard.
-      *) [[ "$method" == claude.ai && "$email" == $item ]] || result=1 ;;
+      *) [[ "$email" == $item ]] || result=1 ;;
     esac
   done
   shopt -u nocasematch
@@ -222,12 +229,12 @@ sign_in_matches() {
 if [ "${1:-}" = --resolve ]; then
   here=$(real_path "${2:-.}") || die "can't open ${2:-this folder}"
   resolve "$here"
-  printf '%s\n%s\n' "$(label_of "$config")" "$config"
-  [ -z "$override" ] || printf '%s\n%s\n' "$override" "$override_config"
+  printf '%s\n' "$(label_of "$config")" "$config" "${want[*]-}"
+  [ -z "$override" ] || printf '%s\n' "$override" "$override_config" "${override_want[*]-}"
   exit 0
 fi
 
-here=$(pwd -P) || die "can't tell which folder this is"
+here=$(real_path .) || die "can't tell which folder this is, or its path contains a newline"
 resolve "$here"
 folder_label=$(label_of "$config")
 subject=${rule:-This folder}
@@ -238,6 +245,9 @@ if [ -n "$override" ]; then
 fi
 label=$(label_of "$config")
 
+# This makes Claude use the login from another folder, while claude auth status
+# still names the account of the config folder.
+unset CLAUDE_SECURESTORAGE_CONFIG_DIR
 if [ "$config" = "$default_config" ]; then
   # Setting this to ~/.claude would make Claude look for .claude.json in there.
   unset CLAUDE_CONFIG_DIR
@@ -266,9 +276,15 @@ fi
 # These don't start a session. Leaving them out of the check means that
 # claude auth login can fix a wrong sign-in.
 check=1
-case ${2:-} in auth | update | --version | -v | --help | -h) check="" ;; esac
+case ${2:-} in
+  auth | update) check="" ;;
+  --version | -v | --help | -h) [ $# -gt 2 ] || check="" ;;
+esac
 
 if [ -n "$check" ] && [ "${#want[@]}" -gt 0 ]; then
+  # A named profile replaces the login, but claude auth status doesn't say so.
+  [ -z "${ANTHROPIC_PROFILE:-}" ] ||
+    die "STOPPED. ANTHROPIC_PROFILE is set, so Claude would use that profile instead of ${want[*]}. Unset it first."
   read_sign_in "$1"
   if [ "$logged_in" = unknown ]; then
     die "couldn't check who '$label' is signed in as, because $1 auth status failed or gave an unexpected answer. Claude was not started."
@@ -278,9 +294,12 @@ if [ -n "$check" ] && [ "${#want[@]}" -gt 0 ]; then
     {
       echo "claude-router: STOPPED. $subject should use ${want[*]},"
       echo "  but $config is signed in as $who."
-      [ "$method" = claude.ai ] ||
-        echo "  An API key or token in the environment or in settings.json overrides the sign-in."
-      echo "  To fix it, run '${override:+CLAUDE_ACCOUNT=$override }claude auth login' in this folder and sign in as the right account."
+      if [ "$method" = claude.ai ]; then
+        echo "  To fix it, run '${override:+CLAUDE_ACCOUNT=$override }claude auth login' in this folder and sign in as the right account."
+      else
+        echo "  An API key, token or cloud provider overrides the sign-in. It's set in the environment, in"
+        echo "  $config/settings.json, or in this project's .claude folder. Signing in again won't help."
+      fi
     } >&2
     exit 1
   fi

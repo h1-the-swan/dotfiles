@@ -137,7 +137,7 @@ router, as below, instead of setting `CLAUDE_CONFIG_DIR` by hand.
   `org:<orgId>`, or both. All of them have to match. An address can use `*`, as
   in `*@company.example`, and case doesn't matter. The organization is the
   stronger check, because one address can belong to several. A line that names
-  nobody isn't checked.
+  nobody isn't checked. Without a `default` line, neither is the default account.
 - `#` starts a comment. Paths start with `/` or `~/`, and can't contain spaces,
   `#` or `..`.
 - If the map is missing or empty, or a line can't be read, Claude doesn't start, and the
@@ -174,12 +174,16 @@ CLAUDE_ACCOUNT=work claude      # the work account, whatever the folder
 | Command | What it does |
 | ------- | ------------ |
 | `claude-router --which` | Prints the account this folder uses and who is signed in. |
-| `claude-router --resolve [DIR]` | Prints the label and config folder for `DIR`, then those of `CLAUDE_ACCOUNT` if it's set. Doesn't check the sign-in. |
+| `claude-router --resolve [DIR]` | Prints the label, the config folder and who should be signed in for `DIR`, then the same for `CLAUDE_ACCOUNT` if it's set. Doesn't check the sign-in. |
 | `claude-account-status --notice` | Prints the startup notice, as JSON for a Claude Code hook. |
 
-`claude auth`, `claude update`, `--version` and `--help` skip the sign-in check,
-so that `claude auth login` can fix a wrong sign-in. They still use the folder's
-account.
+`claude auth`, `claude update`, and `--version` or `--help` on their own skip the
+sign-in check, so that `claude auth login` can fix a wrong sign-in. They still
+use the folder's account.
+
+The router sets or clears `CLAUDE_CONFIG_DIR`, and clears
+`CLAUDE_SECURESTORAGE_CONFIG_DIR`, because either one could make Claude use
+another account's login.
 
 | Variable | Effect |
 | -------- | ------ |
@@ -191,6 +195,8 @@ account.
 | ------------------------------ | ---------- |
 | "this folder belongs to …" | The session started without the router and bills the wrong account. Start it again with `claude`. |
 | "CLAUDE_ACCOUNT=…, but this session uses …" | Start the session again through the router. |
+| "this session should use …" | Another account is signed in, or a variable overrides the sign-in. Run `claude auth login` or unset the variable, then start again. |
+| "ANTHROPIC_BASE_URL sends requests to …" | Unset the variable, unless you use that server on purpose. |
 | "no longer linked to ~/.claude: …" | Claude replaced a link with its own file. Copy its changes to the file in `~/.claude`, delete it, and run `install-claude-router` again. |
 | A message about the map | Fix the line it names. |
 
@@ -207,13 +213,16 @@ folder. The chat panel may not show the router's message.
   and agent memory is sent to whichever account a session uses.
 - **Project settings load after the check.** A repo's `.claude/settings.json` can
   set an API key or an `apiKeyHelper`. Claude's workspace trust prompt guards
-  against that.
-- **The status line doesn't show every override.** It shows `ANTHROPIC_API_KEY`,
-  `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` when they're set in the
-  environment. Other things that
+  against that, but Claude skips the prompt with `-p` and when its output isn't a
+  terminal. The router can't see a key that a project sets.
+- **The status line doesn't show every override.** It shows API keys, tokens,
+  named profiles and cloud providers that are set in the environment. Other
+  things that
   [take priority over a login](https://code.claude.com/docs/en/authentication#authentication-precedence),
-  such as an `apiKeyHelper`, `ANTHROPIC_PROFILE` or a cloud provider's settings,
-  don't appear there.
+  such as an `apiKeyHelper`, don't appear there.
+- **A gateway doesn't stop Claude.** `ANTHROPIC_BASE_URL` can send requests to
+  another server. Some people want that, so the router starts Claude and the
+  status line shows a red warning.
 - **It's meant for claude.ai accounts.** An email address in the map only matches
   a claude.ai sign-in. Claude Code stores a Claude Console sign-in without an API
   key outside the config folder, so separate folders don't keep two of those
@@ -221,10 +230,11 @@ folder. The chat panel may not show the router's message.
 - **Background sessions haven't been tested.** They may start without going
   through the router. See [Check that it works](#check-that-it-works).
 - **The check runs before the trust prompt.** The router runs `claude auth status`
-  in the folder Claude starts in. Whether that can run an `apiKeyHelper` from a
-  folder you haven't trusted hasn't been tested.
-- **A first sign-in isn't checked.** If nobody is signed in, Claude starts and
-  says who should sign in. The next start checks who did.
+  in the folder Claude starts in. In Claude Code 2.1.357 on Linux, that didn't
+  run a project's `apiKeyHelper` or hooks. Later versions could differ.
+- **Signing in during a session doesn't stop it.** If nobody is signed in, Claude
+  starts and says who should sign in. If the wrong account signs in then, or
+  later with `/login`, the status line turns red, and the next start stops.
 - **Updates to Claude Code can break this.** The likeliest causes are Claude
   replacing links with files, new ways to start sessions that skip the router,
   and changes to the output of `claude auth status`. In the last case the router

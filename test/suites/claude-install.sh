@@ -52,12 +52,16 @@ if have python3 "install-claude-router"; then
 
   section "install-claude-router with other status lines"
   new_home
+  install_router >/dev/null
+  check "only the user can read a new settings.json" "$(ls -l "$H/.claude/settings.json" | cut -c1-10)" "-rw-------"
+  new_home
   mkdir -p "$H/.claude" "$H/dots"
   echo '{"statusLine": {"type": "command", "command": "mine"}}' > "$H/dots/settings.json"
   ln -s "$H/dots/settings.json" "$H/.claude/settings.json"
   out=$(install_router)
   check "keeps a status line of my own" "$(setting 's["statusLine"]["command"]')" mine
   contains "says that it kept it" "$out" "already has a status line"
+  check "leaves no temporary files" "$(ls "$H/dots")" settings.json
   check "keeps settings.json as a link" "$(readlink "$H/.claude/settings.json")" "$H/dots/settings.json"
 
   refuses() { # name, text wanted, VAR=value...

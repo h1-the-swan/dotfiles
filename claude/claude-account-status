@@ -3,16 +3,19 @@
 startup notice with --notice. install-claude-router adds both to settings.json.
 
 It warns in red when the account map gives the session's folder to another
-account, or when something the config folders share is no longer a link. A
-session started with CLAUDE_ACCOUNT gets a yellow note instead.
+account, when the account in use isn't the one the map expects, when requests go
+to another server, or when something the config folders share is no longer a
+link. A session started with CLAUDE_ACCOUNT gets a yellow note.
 
 The account comes from the config folder that the session runs in. claude-router,
 in the same folder as this script, says what the map gives the folder.
 """
+import fnmatch
 import json
 import os
 import subprocess
 import sys
+from urllib.parse import urlsplit
 
 RED = "\033[1;37;41m"
 YELLOW = "\033[1;30;43m"
@@ -20,8 +23,9 @@ GREEN = "\033[1;30;42m"
 MAGENTA = "\033[1;37;45m"
 RESET = "\033[0m"
 
-# Each of these overrides the sign-in.
-KEY_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
+# Each of these overrides the sign-in. Claude uses the first one that's set.
+PROVIDER_SWITCHES = ("CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
+CREDENTIALS = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_PROFILE")
 
 HOME = os.path.expanduser("~")
 DEFAULT_CONFIG = os.path.realpath(os.path.join(HOME, ".claude"))
@@ -47,23 +51,67 @@ def label_of(config):
     return name
 
 
-def signed_in_as():
-    for name in KEY_VARIABLES:
-        if os.environ.get(name):
-            return f"{name} from the environment"
+def printable(text):
+    """Leaves out control characters, which could change what the terminal shows."""
+    return "".join(c if c.isprintable() else " " for c in str(text))
+
+
+def sign_in_override():
+    """The variable that makes Claude ignore the sign-in, if there is one."""
+    for name in PROVIDER_SWITCHES:
+        if os.environ.get(name, "").lower() not in ("", "0", "false", "no", "off"):
+            return name
+    return next((name for name in CREDENTIALS if os.environ.get(name)), None)
+
+
+def read_account():
     # Claude keeps this file next to ~/.claude, but inside any other config folder.
     try:
         with open(os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or HOME, ".claude.json"), encoding="utf-8") as f:
-            account = read_json(f).get("oauthAccount") or {}
+            return read_json(f).get("oauthAccount") or {}
     except OSError:
-        account = {}
+        return {}
+
+
+def describe(account):
+    name = sign_in_override()
+    if name:
+        return f"{name} from the environment"
     who = account.get("emailAddress") or "not signed in"
     if account.get("organizationName"):
         who += f" ({account['organizationName']})"
     return who
 
 
-def check_folder(folder, config):
+def matches(account, expected):
+    """Matches sign_in_matches in claude-router. Nobody being signed in yet counts as a match."""
+    if expected and sign_in_override():
+        return False
+    email = account.get("emailAddress")
+    org = account.get("organizationUuid")
+    for item in expected.lower().split():
+        if item.startswith("org:"):
+            if org and org.lower() != item[len("org:"):]:
+                return False
+        elif email and not fnmatch.fnmatchcase(email.lower(), item):
+            return False
+    return True
+
+
+def other_server():
+    """The server that ANTHROPIC_BASE_URL sends requests to, if it isn't Anthropic's."""
+    url = os.environ.get("ANTHROPIC_BASE_URL")
+    if not url:
+        return None
+    # Only the host, because the rest can hold a password.
+    try:
+        host = urlsplit(url).hostname or "an unknown server"
+    except ValueError:
+        host = "an unknown server"
+    return None if host == "api.anthropic.com" else host
+
+
+def check_folder(folder, config, account):
     """Compares the session with the map. Returns a problem and a note, either of which can be empty."""
     try:
         result = subprocess.run([ROUTER, "--resolve", folder], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -74,14 +122,16 @@ def check_folder(folder, config):
         lines = result.stderr.strip().splitlines() or ["claude-router failed"]
         return lines[-1].replace("claude-router: ", "", 1), ""
 
-    folder_label, folder_config, *override = result.stdout.splitlines()
+    folder_label, folder_config, expected, *override = result.stdout.splitlines()
     if override and override[1] != config:
         return f"CLAUDE_ACCOUNT={override[0]}, but this session uses {label_of(config)}", ""
-    if folder_config == config:
-        return "", ""
+    if folder_config != config and not override:
+        return f"this folder belongs to {folder_label}", ""
+    note = "" if folder_config == config else f"override: this folder belongs to {folder_label}"
     if override:
-        return "", f"override: this folder belongs to {folder_label}"
-    return f"this folder belongs to {folder_label}", ""
+        expected = override[2]
+    problem = "" if matches(account, expected) else f"this session should use {expected}"
+    return problem, note
 
 
 def broken_links(config):
@@ -99,12 +149,17 @@ def main():
     config = os.path.realpath(os.environ.get("CLAUDE_CONFIG_DIR") or DEFAULT_CONFIG)
     folder = (session.get("workspace") or {}).get("project_dir") or session.get("cwd") or os.getcwd()
     label = label_of(config)
-    who = signed_in_as()
-    problem, note = check_folder(folder, config)
+    account = read_account()
+    who = printable(describe(account))
+    problem, note = check_folder(folder, config, account)
     problems = [problem] if problem else []
+    server = other_server()
+    if server:
+        problems.append(f"ANTHROPIC_BASE_URL sends requests to {server}")
     broken = broken_links(config)
     if broken:
         problems.append("no longer linked to ~/.claude: " + ", ".join(broken))
+    problems = [printable(text) for text in problems]
 
     if sys.argv[1:] == ["--notice"]:
         message = f"Billing account: {label} · {who}"
