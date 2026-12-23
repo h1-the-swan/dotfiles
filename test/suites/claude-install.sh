@@ -29,7 +29,7 @@ if have python3 "install-claude-router"; then
   check "keeps sign-ins and conversations separate" "$(cd "$H/.claude-work" && ls -d .credentials.json .claude.json projects history.jsonl 2>/dev/null)" ""
   check "only the user can open the work config folder" "$(ls -ld "$H/.claude-work" | cut -c1-10)" "drwx------"
   check "adds the status line" "$(setting 's["statusLine"]["command"]')" "$status_command"
-  check "adds the startup notice and keeps claude-manager's hook" \
+  check "adds the startup notice and keeps Claude Code Manager's hook" \
     "$(setting '[h["command"] for e in s["hooks"]["SessionStart"] for h in e["hooks"]]')" "['$tap', '$status_command --notice']"
   check "keeps other settings" "$(setting 's["theme"]') $(grep -c café "$H/.claude/settings.json")" "dark 1"
   check "keeps the file's permissions" "$(ls -l "$H/.claude/settings.json" | cut -c1-10)" "-rw-------"

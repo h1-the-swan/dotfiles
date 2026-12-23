@@ -15,6 +15,10 @@ Before a session starts, the router asks Claude who is signed in. If that isn't
 who the map expects, Claude doesn't start. A status line shows which account a
 session bills, and warns about sessions that started without the router.
 
+It builds on Claude Code's documented way to
+[stay signed in to multiple accounts](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts),
+which is to give each one its own config folder.
+
 This is an unofficial tool, not made or supported by Anthropic. It sends each
 folder's usage to the account it belongs to. It isn't a way to rotate accounts
 around usage limits.
@@ -44,9 +48,12 @@ router, as below, instead of setting `CLAUDE_CONFIG_DIR` by hand.
    you want in every folder that isn't for work.
 
 2. **Turn off other account switchers.** A tool that copies logins in and out of
-   `~/.claude` will conflict with the router. In the Claude Manager extension for
-   VS Code, turn off live quota in the Account tab, because it replaces the
-   status line whenever a window loads. The extension itself can stay.
+   `~/.claude` will conflict with the router. If you use the
+   [Claude Code Manager](https://github.com/vishalguptax/claude-code-manager)
+   extension for VS Code, stop using its Switch Account command, which changes
+   the login in `~/.claude`. If you turned on its optional live quota, turn it
+   off in the Account tab, because it could put back the status line you had
+   before the router. The rest of the extension can stay.
 
 3. **Run the installer.**
 
@@ -200,8 +207,19 @@ folder. The chat panel may not show the router's message.
   and agent memory is sent to whichever account a session uses.
 - **Project settings load after the check.** A repo's `.claude/settings.json` can
   set an API key or an `apiKeyHelper`. Claude's workspace trust prompt guards
-  against that. The status line shows API keys and tokens set in the environment,
-  but not an `apiKeyHelper`.
+  against that.
+- **The status line doesn't show every override.** It shows `ANTHROPIC_API_KEY`,
+  `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` when they're set in the
+  environment. Other things that
+  [take priority over a login](https://code.claude.com/docs/en/authentication#authentication-precedence),
+  such as an `apiKeyHelper`, `ANTHROPIC_PROFILE` or a cloud provider's settings,
+  don't appear there.
+- **It's meant for claude.ai accounts.** An email address in the map only matches
+  a claude.ai sign-in. Claude Code stores a Claude Console sign-in without an API
+  key outside the config folder, so separate folders don't keep two of those
+  apart.
+- **Background sessions haven't been tested.** They may start without going
+  through the router. See [Check that it works](#check-that-it-works).
 - **The check runs before the trust prompt.** The router runs `claude auth status`
   in the folder Claude starts in. Whether that can run an `apiKeyHelper` from a
   folder you haven't trusted hasn't been tested.

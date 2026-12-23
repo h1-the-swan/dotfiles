@@ -41,7 +41,7 @@ shared_files="CLAUDE.md settings.json keybindings.json"
 stop() { printf '%s\n' "$@" "Nothing was changed." >&2; exit 1; }
 
 # Prints settings.json with the status line and startup notice added. Fails with
-# 3 if claude-manager's live quota is the status line.
+# 3 if Claude Code Manager's live quota is the status line.
 new_settings() {
   "$python" -I - "$settings" <<'PYTHON'
 import json, os, sys
@@ -100,8 +100,8 @@ esac
 [ -x "$python" ] || stop "The router needs Python 3 at $python. Install it first."
 
 live_quota_on() {
-  stop "claude-manager's live quota is on. It would replace the router's status line the next time a VS Code window loads." \
-    "Turn live quota off in claude-manager's Account tab, then run this again. The extension can stay installed."
+  stop "Claude Code Manager's live quota is on. It could replace the router's status line the next time a VS Code window loads." \
+    "Turn live quota off in the extension's Account tab, then run this again. The extension can stay installed."
 }
 [ ! -e "$default_config/.claude-manager/statusline-inner.json" ] || live_quota_on
 
