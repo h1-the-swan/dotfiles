@@ -12,6 +12,8 @@
 set -Eeuo pipefail
 
 step="starting up"
+tmp=""
+trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT
 trap 'echo "Install stopped while $step. Later steps were not done." >&2' ERR
 
 # Prints a path with links in its folders resolved. The end of the path doesn't
@@ -37,7 +39,19 @@ link_target() {
   real_path "$target"
 }
 
-root=$(real_path "$(dirname "${BASH_SOURCE[0]}")")
+# Prints where a chain of links ends, whether or not anything is there.
+follow_links() {
+  local path=$1 hops=0
+  while [ -L "$path" ]; do
+    hops=$((hops + 1))
+    [ "$hops" -le 40 ] || { echo "$1 is a link that leads back to itself" >&2; return 1; }
+    path=$(link_target "$path")
+  done
+  printf '%s\n' "$path"
+}
+
+script=$(follow_links "${BASH_SOURCE[0]}")
+root=$(real_path "$(dirname "$script")")
 timestamp=$(date +%Y%m%d-%H%M%S)
 # Ends the lines this script adds to other files, so it can find them again.
 marker='# added by dotfiles install'
@@ -85,7 +99,6 @@ add_line() { # file, line, top or bottom
     say "already right" "$(short "$file")"
     return
   fi
-  local tmp
   tmp=$(mktemp "$HOME/.dotfiles-install.XXXXXX")
   {
     [ "$3" = bottom ] || printf '%s\n' "$line"
@@ -96,20 +109,27 @@ add_line() { # file, line, top or bottom
   # Writing into the file keeps its permissions.
   cat "$tmp" > "$file"
   rm -f "$tmp"
+  tmp=""
   say "added a line to" "$(short "$file")"
 }
 
 # In the old layout ~/.gitconfig was a link to a file inside the repo.
 move_old_gitconfig() {
-  local dst="$HOME/.gitconfig" old backup tmp entry
+  local dst="$HOME/.gitconfig" old backup entry
   step="moving ~/.gitconfig over from the old layout"
   [ -L "$dst" ] || return 0
-  old=$(link_target "$dst")
+  old=$(follow_links "$dst")
   case $old in
     "$root"/* | */git/gitconfig.symlink) ;;
     *) return 0 ;;
   esac
-  [ -f "$old" ] || return 0 # A dead link has nothing to carry over.
+  if [ ! -f "$old" ]; then
+    rm "$dst"
+    say "removed" "~/.gitconfig, a dead link from the old layout"
+    return 0
+  fi
+  # Stop here if git can't read the file, before changing anything.
+  git config -f "$old" --includes --list >/dev/null
 
   backup=$(backup_name "$dst")
   cp -p "$old" "$backup"
@@ -119,11 +139,12 @@ move_old_gitconfig() {
   while IFS= read -r -d '' entry; do
     # Each entry is a name, a newline and a value.
     git config -f "$tmp" --add "${entry%%$'\n'*}" "${entry#*$'\n'}"
-  done < <(git config -f "$old" --null --get-regexp \
+  done < <(git config -f "$old" --includes --null --get-regexp \
     '^(user\.name|user\.email|credential\.(.*\.)?helper)$' || true)
   # Renaming replaces the link and leaves the file it led to alone.
   mv -f "$tmp" "$dst"
-  say "replaced" "~/.gitconfig, keeping your name, email and credential helper"
+  tmp=""
+  say "replaced" "~/.gitconfig, keeping any name, email and credential helper"
 }
 
 remove_dead_links() {
@@ -177,11 +198,19 @@ link git/ignore .gitignore
 bashrc=$(quote_for_shell "$root/bash/bashrc")
 add_line "$HOME/.bashrc" "[ ! -r $bashrc ] || . $bashrc" bottom
 check_bash_login
-add_line "$HOME/.gitconfig" "[include] path = $(quote_for_git "$root/git/gitconfig")" top
+# git reads ~/.config/git/config before ~/.gitconfig. Where the machine has
+# settings there, the shared ones have to load before those.
+gitconfig="$HOME/.gitconfig"
+xdg_gitconfig="${XDG_CONFIG_HOME:-$HOME/.config}/git/config"
+if [ -f "$xdg_gitconfig" ] && ! grep -qsF -- "$marker" "$gitconfig"; then
+  gitconfig=$xdg_gitconfig
+fi
+add_line "$gitconfig" "[include] path = $(quote_for_git "$root/git/gitconfig")" top
 
 step="checking the git identity"
 for key in name email; do
-  git config --global --includes "user.$key" >/dev/null ||
+  # From / so that a repo in the current folder doesn't answer.
+  (cd / && git config "user.$key" >/dev/null) ||
     say "note" "git has no user.$key here. Set it with: git config --global user.$key \"...\""
 done
 

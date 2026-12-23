@@ -27,6 +27,7 @@ if (( $+commands[zoxide] )); then
 fi
 
 # Grey suggestions from history. The right arrow accepts one.
+# install-tools looks in the same folders, in its installed function.
 () {
   local dir
   for dir in ${HOMEBREW_PREFIX:-/usr/local}/share /usr/share /usr/share/zsh/plugins; do

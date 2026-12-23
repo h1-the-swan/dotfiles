@@ -84,7 +84,50 @@ check "leaves one include in .gitconfig" "$(grep -c git/gitconfig "$H/.gitconfig
 check "loads git settings from it" "$(in_home git config init.defaultBranch)" main
 check "loads bash settings from it" "$(sh_run bash 'printf %s "$DOTFILES"')" "$other"
 
+section "Unusual starting points"
+new_home
+mkdir -p "$H/.config/git"
+printf '[user]\n\tname = Ada Example\n\temail = ada@example.com\n[pull]\n\tff = false\n' > "$H/.config/git/config"
+out=$(install_here)
+check "settings in ~/.config/git/config win" "$(in_home git config pull.ff)" false
+check "the shared git settings still load" "$(in_home git config init.defaultBranch)" main
+lacks "finds the identity there" "$out" "git has no user"
+before=$(snapshot "$H"); install_here >/dev/null
+check "a second run changes nothing" "$(snapshot "$H")" "$before"
+
+old_git="$old/git/gitconfig.symlink"
+new_home
+ln -s "$old_git" "$H/hop"; ln -s hop "$H/.gitconfig"
+install_here >/dev/null
+check "never writes through a chain of links" "$(cat "$old_git")" "$old_config"
+check "keeps the identity found through a chain" "$(in_home git config user.name)" "Ada Example"
+
+new_home
+mkdir -p "$H/gone/git"
+ln -s "$H/gone/git/gitconfig.symlink" "$H/.gitconfig"
+install_here >/dev/null
+check "never creates a file through a dead old link" "$(ls -A "$H/gone/git")" ""
+check "replaces the dead old link" "$(in_home git config init.defaultBranch)" main
+
+new_home
+echo '[user' > "$H/broken"; mkdir -p "$H/x/git"; mv "$H/broken" "$H/x/git/gitconfig.symlink"
+ln -s "$H/x/git/gitconfig.symlink" "$H/.gitconfig"
+out=$(install_here); code=$?
+check "stops when the old git config can't be read" "$([ "$code" -ne 0 ] && echo yes)" yes
+contains "says what it was doing" "$out" "Install stopped while moving ~/.gitconfig"
+check "leaves the old link in place" "$(readlink "$H/.gitconfig")" "$H/x/git/gitconfig.symlink"
+
+new_home
+ln -s "$REPO/install" "$H/setup"
+in_home "$BASH_BIN" "$H/setup" >/dev/null 2>&1
+check "works when run through a link" "$(readlink "$H/.zshrc")" "$REPO/zsh/zshrc"
+
 section "Failed install"
+new_home
+mkdir "$H/.bashrc"
+out=$(install_here); code=$?
+check "reports failure" "$([ "$code" -ne 0 ] && echo yes)" yes
+check "leaves no temporary files" "$(find "$H" -maxdepth 1 -name '.dotfiles-install.*')" ""
 new_home
 : > "$H/file"
 chmod 500 "$H"

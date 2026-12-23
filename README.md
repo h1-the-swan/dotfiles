@@ -17,7 +17,7 @@ be run again at any time. It:
   home folder
 - adds one line to `~/.bashrc` that loads the bash settings
 - adds one line to the top of `~/.gitconfig` that includes the shared git
-  settings
+  settings, or to `~/.config/git/config` on a machine that uses that file
 - creates a `~/.bash_profile` that loads `~/.bashrc`, if bash has no login file
 - backs up anything it replaces, as `<name>.backup.<date and time>`
 
@@ -79,8 +79,8 @@ These files are never committed:
 
 Some commands worth knowing:
 
-- `c <project>` goes to a folder in `~/code`. Tab completes the name, and
-  `PROJECTS` sets a different folder.
+- `c <project>` goes to a folder in `~/code`. Tab completes the name. Set
+  `PROJECTS` in `~/.shellrc.local` to use a different folder.
 - `extract <file>` unpacks most kinds of archive.
 - `tunnel <port> <host>` reaches a port on another machine at the same local
   port.

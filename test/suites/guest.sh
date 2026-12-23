@@ -1,4 +1,4 @@
-# Runs the other suites on a pretend guest machine: a container with only git
+# Runs the suites that need no other programs on a pretend guest machine: a container with only git
 # and bash 3.2, as a normal user.
 
 section "Guest machine with only git and bash"
