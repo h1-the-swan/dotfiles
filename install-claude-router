@@ -101,7 +101,8 @@ esac
 
 live_quota_on() {
   stop "Claude Code Manager's live quota is on. It could replace the router's status line the next time a VS Code window loads." \
-    "Turn live quota off in the extension's Account tab, then run this again. The extension can stay installed."
+    "Turn live quota off, then run this again. The extension can stay installed." \
+    "$root/docs/claude-router.md says how, in step 2 of the setup."
 }
 [ ! -e "$default_config/.claude-manager/statusline-inner.json" ] || live_quota_on
 

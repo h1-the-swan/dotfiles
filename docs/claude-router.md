@@ -51,9 +51,17 @@ router, as below, instead of setting `CLAUDE_CONFIG_DIR` by hand.
    `~/.claude` will conflict with the router. If you use the
    [Claude Code Manager](https://github.com/vishalguptax/claude-code-manager)
    extension for VS Code, stop using its Switch Account command, which changes
-   the login in `~/.claude`. If you turned on its optional live quota, turn it
-   off in the Account tab, because it could put back the status line you had
-   before the router. The rest of the extension can stay.
+   the login in `~/.claude`. If you turned on its optional live quota, turn that
+   off too, because it could put back the status line you had before the router.
+   Version 2.22.0 has no button for this, so do it by hand:
+
+   - Delete `statusline-inner.json`, `statusline-tap.js` and `statusline.json` from
+     `~/.claude/.claude-manager`. If you had a status line before live quota, first
+     copy its command from `priorCommand` in `statusline-inner.json`.
+   - In `~/.claude/settings.json`, remove the `statusLine` entry that runs
+     `statusline-tap.js`, or put your earlier command back in it.
+
+   The rest of the extension can stay.
 
 3. **Run the installer.**
 
