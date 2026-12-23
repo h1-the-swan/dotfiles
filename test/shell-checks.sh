@@ -71,6 +71,28 @@ test_shell() { # shell
     check "replaces an alias that clashes with a function" "$(sh_run "$sh" 'c project && pwd')" "$H/code/project"
   fi
 
+  # The Claude router
+  stub claude 'echo "unrouted: $*"'
+  start='PATH=~/stubs:$PATH; claude "a b" c'
+  check "leaves claude alone where the router isn't set up" "$(sh_run "$sh" "$start")" "unrouted: a b c"
+  mkdir -p "$H/.config" "$H/.local/bin"
+  touch "$H/.config/claude-accounts.map"
+  out=$(sh_run "$sh" "$start; echo \"code \$?\"")
+  contains "claude stops when there's a map but no router" "$out" "claude-router is missing"
+  contains "claude fails when there's a map but no router" "$out" "code 1"
+  lacks "claude never starts without the router" "$out" unrouted
+  rm "$H/.config/claude-accounts.map"
+  ln -s "$H/gone" "$H/.local/bin/claude-router"
+  contains "claude stops when the router's link is dead" "$(sh_run "$sh" "$start")" "claude-router is missing"
+  rm "$H/.local/bin/claude-router"
+  mkdir "$H/.claude-work"; touch "$H/.claude-work/.shared-links"
+  contains "claude stops when the router and the map are both gone" "$(sh_run "$sh" "$start")" "claude-router is missing"
+  rm -r "$H/.claude-work"
+  printf '#!/bin/sh\necho "routed: $*"\n' > "$H/.local/bin/claude-router"; chmod +x "$H/.local/bin/claude-router"
+  check "claude goes through the router" "$(sh_run "$sh" "$start")" "routed: claude a b c"
+  check "command claude skips the router" "$(sh_run "$sh" 'PATH=~/stubs:$PATH; command claude x')" "unrouted: x"
+  rm "$H/.local/bin/claude-router"
+
   # nvm
   dir="$H/.nvm"
   mkdir -p "$dir/alias/lts" "$dir/versions/node/v9.9.9/bin" "$dir/versions/node/v24.2.0/bin" "$dir/versions/node/v24.18.0/bin"

@@ -12,10 +12,10 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            require: zsh tmux vim fzf zoxide zsh-autosuggestions git-2.28 non-root docker
+            require: zsh tmux vim fzf zoxide zsh-autosuggestions git-2.28 python3 non-root docker
           # The tests use the bash 3.2 that comes with macOS. There's no Docker here.
           - os: macos-latest
-            require: zsh tmux vim fzf zoxide zsh-autosuggestions git-2.28 non-root
+            require: zsh tmux vim fzf zoxide zsh-autosuggestions git-2.28 python3 non-root
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:

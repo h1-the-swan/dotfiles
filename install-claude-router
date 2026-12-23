@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+#
+# Sets up the Claude account router for the current user: links its scripts into
+# ~/.local/bin, makes a config folder for the work Claude account that shares
+# settings with ~/.claude, and adds the status line and startup notice. Then it
+# prints the steps that have to be done by hand. docs/claude-router.md has the
+# details.
+#
+# Run it again at any time: it leaves alone anything that is already right.
+# Works in bash 3.2, which macOS ships.
+
+set -Eeuo pipefail
+
+step="starting up"
+tmp="" staged=""
+trap 'rm -f ${tmp:+"$tmp"} ${staged:+"$staged"}' EXIT
+trap 'echo "Install stopped while $step. Later steps were not done." >&2' ERR
+
+# Find the repo, even when this is run through a link.
+script=${BASH_SOURCE[0]}
+while [ -L "$script" ]; do
+  target=$(readlink "$script")
+  case $target in
+    /*) script=$target ;;
+    *) script=$(dirname "$script")/$target ;;
+  esac
+done
+root=$(cd -P "$(dirname "$script")" && pwd)
+. "$root/install-lib.sh"
+
+default_config="$HOME/.claude"
+work="$HOME/.claude-work"
+settings="$default_config/settings.json"
+map="${CLAUDE_ACCOUNT_MAP:-$HOME/.config/claude-accounts.map}"
+python=/usr/bin/python3
+
+# Shared by both accounts. Sign-ins (.credentials.json), .claude.json and
+# conversations stay separate.
+shared_folders="rules skills commands agents output-styles workflows themes hooks plugins agent-memory ide"
+shared_files="CLAUDE.md settings.json keybindings.json"
+
+stop() { printf '%s\n' "$@" "Nothing was changed." >&2; exit 1; }
+
+# Prints settings.json with the status line and startup notice added. Fails with
+# 3 if Claude Code Manager's live quota is the status line.
+new_settings() {
+  "$python" -I - "$settings" <<'PYTHON'
+import json, os, sys
+
+path = sys.argv[1]
+text = "{}"
+if os.path.exists(path):
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+settings = json.loads(text)
+before = json.dumps(settings)
+command = "~/.local/bin/claude-account-status"
+
+status_line = settings.get("statusLine")
+if "statusline-tap.js" in str((status_line or {}).get("command")):
+    sys.exit(3)
+if not status_line:
+    settings["statusLine"] = {"type": "command", "command": command}
+
+entries = settings.setdefault("hooks", {}).setdefault("SessionStart", [])
+notice = command + " --notice"
+if not any(hook.get("command") == notice for entry in entries for hook in entry.get("hooks", [])):
+    entries.append({"matcher": "startup|resume", "hooks": [{"type": "command", "command": notice}]})
+
+if json.dumps(settings) != before:
+    text = json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
+sys.stdout.buffer.write(text.encode("utf-8"))
+PYTHON
+}
+
+# Links one name in the work config folder to the same name in ~/.claude.
+share() { # name
+  local dst="$work/$1"
+  step="sharing $1 with the work account"
+  if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$default_config/$1" ]; then
+    say "already right" "$(short "$dst")"
+  elif [ -e "$dst" ] || [ -L "$dst" ]; then
+    say "note" "$(short "$dst") isn't shared. Move what you need from it to ~/.claude/$1, delete it, and run this again"
+    return 0
+  else
+    ln -s "$default_config/$1" "$dst"
+    say "linked" "$(short "$dst")"
+  fi
+  # The status line warns when a name on this list stops being a link.
+  grep -qxF -- "$1" "$work/.shared-links" 2>/dev/null || printf '%s\n' "$1" >> "$work/.shared-links"
+}
+
+# Check everything that could stop this before changing anything.
+
+case $OSTYPE in
+  # Without the command line tools, /usr/bin/python3 on a Mac only offers to
+  # install them.
+  darwin*) xcode-select -p >/dev/null 2>&1 ||
+    stop "The router needs Python 3. Install Apple's command line tools first: xcode-select --install" ;;
+esac
+[ -x "$python" ] || stop "The router needs Python 3 at $python. Install it first."
+
+live_quota_on() {
+  stop "Claude Code Manager's live quota is on. It could replace the router's status line the next time a VS Code window loads." \
+    "Turn live quota off, then run this again. The extension can stay installed." \
+    "$root/docs/claude-router.md says how, in step 2 of the setup."
+}
+[ ! -e "$default_config/.claude-manager/statusline-inner.json" ] || live_quota_on
+
+step="reading ~/.claude/settings.json"
+tmp=$(mktemp "$HOME/.dotfiles-install.XXXXXX")
+code=0
+new_settings > "$tmp" || code=$?
+case $code in
+  0) ;;
+  3) live_quota_on ;;
+  *) stop "Couldn't read $(short "$settings"). Fix the error above, then run this again." ;;
+esac
+
+link claude/claude-router .local/bin/claude-router
+link claude/claude-account-status .local/bin/claude-account-status
+
+step="making ~/.claude-work"
+mkdir -p "$default_config" "$work"
+chmod 700 "$work"
+
+step="updating ~/.claude/settings.json"
+if [ -f "$settings" ] && cmp -s "$tmp" "$settings"; then
+  say "already right" "$(short "$settings")"
+else
+  # Replace the file in one step, so that running out of space can't cut it
+  # short. If it's a link, replace what it leads to.
+  real_settings=$(follow_links "$settings")
+  staged=$(mktemp "$real_settings.new.XXXXXX") # only the user can read this
+  if [ -f "$settings" ]; then
+    copy_to_backup "$settings" "$settings"
+    cp -p "$real_settings" "$staged" # for its permissions
+  fi
+  cat "$tmp" > "$staged"
+  mv -f "$staged" "$real_settings"
+  staged=""
+  say "updated" "$(short "$settings")"
+fi
+# The closing quote tells the status line from the startup notice.
+grep -qF 'bin/claude-account-status"' "$settings" ||
+  say "note" "$(short "$settings") already has a status line, so it won't show the account. The startup notice still does"
+
+for name in $shared_folders; do
+  mkdir -p "$default_config/$name"
+  share "$name"
+done
+# Make this now if it's missing, so that instructions added later reach both accounts.
+[ -e "$default_config/CLAUDE.md" ] || : > "$default_config/CLAUDE.md"
+for name in $shared_files; do
+  [ ! -e "$default_config/$name" ] || share "$name"
+done
+
+command -v claude >/dev/null || say "note" "Claude Code isn't installed yet"
+
+echo
+echo "Now do these by hand. docs/claude-router.md explains each one."
+number=0
+item() { number=$((number + 1)); printf '\n%s. %s\n' "$number" "$1"; }
+if [ ! -e "$map" ]; then
+  item "Write the Claude account map, $(short "$map"). Claude won't start without it:"
+  cat <<'TEXT'
+     ~/work  = ~/.claude-work  you@company.example
+     default = you@personal.example
+TEXT
+fi
+item "Sign in to the work Claude account, if you haven't yet:"
+echo "     CLAUDE_ACCOUNT=work ~/.local/bin/claude-router claude auth login"
+item "Open a new shell and check that 'type claude' says it's a function."
+item "In VS Code, add this to the user settings, or to the remote settings for WSL or SSH:"
+echo "     \"claudeCode.claudeProcessWrapper\": \"$HOME/.local/bin/claude-router\""
+item "In a work folder and in another folder, check the account:"
+echo "     ~/.local/bin/claude-router --which"

@@ -1,0 +1,185 @@
+#!/usr/bin/python3 -I
+"""Shows which account a Claude Code session bills, as a status line, or as a
+startup notice with --notice. install-claude-router adds both to settings.json.
+
+It warns in red when the Claude account map gives the session's folder to another
+account, when the account in use isn't the one the map expects, when requests go
+to another server, or when something the config folders share is no longer a
+link. A session started with CLAUDE_ACCOUNT gets a yellow note.
+
+The account comes from the config folder that the session runs in. claude-router,
+in the same folder as this script, says what the map gives the folder.
+"""
+import fnmatch
+import json
+import os
+import subprocess
+import sys
+from urllib.parse import urlsplit
+
+RED = "\033[1;37;41m"
+YELLOW = "\033[1;30;43m"
+GREEN = "\033[1;30;42m"
+MAGENTA = "\033[1;37;45m"
+RESET = "\033[0m"
+
+# Each of these overrides the sign-in. Claude uses the first one that's set.
+PROVIDER_SWITCHES = ("CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
+CREDENTIALS = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_PROFILE")
+
+HOME = os.path.expanduser("~")
+DEFAULT_CONFIG = os.path.realpath(os.path.join(HOME, ".claude"))
+ROUTER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "claude-router")
+
+
+def read_json(file):
+    try:
+        data = json.load(file)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def label_of(config):
+    """Matches label_of in claude-router."""
+    if config == DEFAULT_CONFIG:
+        return "default"
+    name = os.path.basename(config)
+    for prefix in (".claude-", "."):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+    return name
+
+
+def printable(text):
+    """Leaves out control characters, which could change what the terminal shows."""
+    return "".join(c if c.isprintable() else " " for c in str(text))
+
+
+def sign_in_override():
+    """The variable that makes Claude ignore the sign-in, if there is one."""
+    for name in PROVIDER_SWITCHES:
+        if os.environ.get(name, "").lower() not in ("", "0", "false", "no", "off"):
+            return name
+    return next((name for name in CREDENTIALS if os.environ.get(name)), None)
+
+
+def read_account():
+    # Claude keeps this file next to ~/.claude, but inside any other config folder.
+    try:
+        with open(os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or HOME, ".claude.json"), encoding="utf-8") as f:
+            return read_json(f).get("oauthAccount") or {}
+    except OSError:
+        return {}
+
+
+def describe(account):
+    name = sign_in_override()
+    if name:
+        return f"{name} from the environment"
+    who = account.get("emailAddress") or "not signed in"
+    if account.get("organizationName"):
+        who += f" ({account['organizationName']})"
+    return who
+
+
+def matches(account, expected):
+    """Matches sign_in_matches in claude-router. Nobody being signed in yet counts as a match."""
+    if expected and sign_in_override():
+        return False
+    email = account.get("emailAddress")
+    org = account.get("organizationUuid")
+    for item in expected.lower().split():
+        if item.startswith("org:"):
+            if org and org.lower() != item[len("org:"):]:
+                return False
+        elif email and not fnmatch.fnmatchcase(email.lower(), item):
+            return False
+    return True
+
+
+def other_server():
+    """The server that ANTHROPIC_BASE_URL sends requests to, if it isn't Anthropic's."""
+    url = os.environ.get("ANTHROPIC_BASE_URL")
+    if not url:
+        return None
+    # Only the host, because the rest can hold a password.
+    try:
+        host = urlsplit(url).hostname or "an unknown server"
+    except ValueError:
+        host = "an unknown server"
+    return None if host == "api.anthropic.com" else host
+
+
+def check_folder(folder, config, account):
+    """Compares the session with the map. Returns a problem and a note, either of which can be empty."""
+    try:
+        result = subprocess.run([ROUTER, "--resolve", folder], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                encoding="utf-8", timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"can't run claude-router: {error}", ""
+    if result.returncode:
+        lines = result.stderr.strip().splitlines() or ["claude-router failed"]
+        return lines[-1].replace("claude-router: ", "", 1), ""
+
+    folder_label, folder_config, expected, *override = result.stdout.splitlines()
+    if override and override[1] != config:
+        return f"CLAUDE_ACCOUNT={override[0]}, but this session uses {label_of(config)}", ""
+    if folder_config != config and not override:
+        return f"this folder belongs to {folder_label}", ""
+    note = "" if folder_config == config else f"override: this folder belongs to {folder_label}"
+    if override:
+        expected = override[2]
+    problem = "" if matches(account, expected) else f"this session should use {expected}"
+    return problem, note
+
+
+def broken_links(config):
+    """Names that install-claude-router linked and that Claude has since replaced."""
+    try:
+        with open(os.path.join(config, ".shared-links"), encoding="utf-8") as f:
+            names = f.read().split()
+    except OSError:
+        return []
+    return [name for name in names if not os.path.islink(os.path.join(config, name))]
+
+
+def main():
+    session = {} if sys.stdin.isatty() else read_json(sys.stdin)
+    config = os.path.realpath(os.environ.get("CLAUDE_CONFIG_DIR") or DEFAULT_CONFIG)
+    folder = (session.get("workspace") or {}).get("project_dir") or session.get("cwd") or os.getcwd()
+    label = label_of(config)
+    account = read_account()
+    who = printable(describe(account))
+    problem, note = check_folder(folder, config, account)
+    problems = [problem] if problem else []
+    server = other_server()
+    if server:
+        problems.append(f"ANTHROPIC_BASE_URL sends requests to {server}")
+    broken = broken_links(config)
+    if broken:
+        problems.append("no longer linked to ~/.claude: " + ", ".join(broken))
+    problems = [printable(text) for text in problems]
+
+    if sys.argv[1:] == ["--notice"]:
+        message = f"Billing account: {label} · {who}"
+        if note:
+            message += f"\nNote: {note}"
+        if problems:
+            message += "\nWARNING: " + "; ".join(problems)
+        print(json.dumps({"systemMessage": message}))
+        return
+
+    line = f"{GREEN if label == 'default' else MAGENTA} {label.upper()} {RESET} {who}"
+    model = (session.get("model") or {}).get("display_name")
+    if model:
+        line += f"  ·  {model}"
+    if note:
+        line += f"  {YELLOW} {note} {RESET}"
+    if problems:
+        line += f"  {RED} {'; '.join(problems)} {RESET}"
+    # Written as bytes, because the session's locale may not be UTF-8.
+    sys.stdout.buffer.write((line + "\n").encode("utf-8"))
+
+
+main()
