@@ -1,0 +1,15 @@
+# zsh settings. install links ~/.zshrc to this file.
+
+# The folder of this repo, found from where the ~/.zshrc link leads.
+DOTFILES=${${(%):-%x}:A:h:h}
+. "$DOTFILES/shell/init.sh"
+
+. "$DOTFILES/zsh/options.zsh"
+. "$DOTFILES/zsh/completion.zsh"
+. "$DOTFILES/zsh/keys.zsh"
+. "$DOTFILES/zsh/prompt.zsh"
+. "$DOTFILES/zsh/tools.zsh"
+
+alias reload!='. ~/.zshrc'
+
+[[ ! -r ~/.shellrc.local ]] || . ~/.shellrc.local

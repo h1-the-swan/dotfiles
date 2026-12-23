@@ -1,11 +1,5 @@
-atom.symlink/.apm
-atom.symlink/.node-gyp
-atom.symlink/.storage
-atom.symlink/compile-cache/
-atom.symlink/packages
-atom.symlink/storage
-atom.symlink/themes
-
+# The old layout kept a private git config here. Machines that haven't moved
+# over yet still have one, and it holds a real name and email.
 git/gitconfig.symlink
 
 .scratch/

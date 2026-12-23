@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+#
+# Runs every test: test/run
+# Runs some of them: test/run install zsh   (names from test/suites)
+#
+# Each suite installs a copy of this repo into throwaway home folders, starts
+# real shells and programs there, and checks what they do. The real home folder
+# is never used. Suites run at the same time. Works in bash 3.2.
+#
+# Checks that need a missing program are skipped. To make a skip count as a
+# failure, name the programs: DOTFILES_TEST_REQUIRE="zsh tmux docker" test/run
+
+set -u
+
+SOURCE=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+REAL_HOME=${HOME:-/nonexistent}
+T=$(cd -P "$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-test.XXXXXX")" && pwd)
+[ -n "$T" ] && [ "$T" != / ] || { echo "Couldn't make a throwaway folder" >&2; exit 1; }
+: > "$T/.throwaway"
+
+. "$SOURCE/test/lib.sh"
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+
+if [ "${1:-}" = --one ]; then
+  REPO="$T/check out"
+  copy_repo "$REPO"
+  . "$SOURCE/test/suites/$2.sh"
+  echo "$passed $failed $skipped" > "$3"
+  exit 0
+fi
+
+if [ $# -eq 0 ]; then
+  for file in "$SOURCE"/test/suites/*.sh; do
+    file=${file##*/}
+    set -- "$@" "${file%.sh}"
+  done
+fi
+
+before=$(real_home_state)
+for suite in "$@"; do
+  "$BASH" "$SOURCE/test/run" --one "$suite" "$T/$suite.counts" > "$T/$suite.out" 2>&1 &
+done
+wait
+
+for suite in "$@"; do
+  cat "$T/$suite.out"
+  if [ -s "$T/$suite.counts" ]; then
+    read -r p f s < "$T/$suite.counts"
+    passed=$((passed + p)) failed=$((failed + f)) skipped=$((skipped + s))
+  else
+    fail "the $suite suite stopped early"
+  fi
+done
+
+section "Real home folder"
+check "is unchanged by the tests" "$(real_home_state)" "$before"
+
+echo
+echo "$passed passed, $failed failed, $skipped skipped"
+[ "$failed" -eq 0 ]

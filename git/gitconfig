@@ -1,0 +1,24 @@
+# Shared git settings. The private ~/.gitconfig on each machine includes this
+# file first, so anything set there wins.
+
+[init]
+	defaultBranch = main
+[pull]
+	# Stop when the branches have diverged.
+	ff = only
+[help]
+	# Ask before running a corrected command. Needs git 2.30 or later. Older
+	# versions run nothing and report a bad config value after a typo.
+	autocorrect = prompt
+[core]
+	# install links this to git/ignore.
+	excludesfile = ~/.gitignore
+[alias]
+	co = checkout
+	count = shortlog -sn
+[apply]
+	whitespace = nowarn
+[mergetool]
+	keepBackup = false
+[difftool]
+	prompt = false
